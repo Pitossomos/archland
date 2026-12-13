@@ -1,25 +1,28 @@
 # Archland
 
-Editor e visualizador web de plantas baixas escritas em **ArchLang** (`.arch`) —
+Editor e visualizador web de plantas baixas escritas em **ArchLang** (`.arch`),
 a linguagem declarativa de plantas de [archlang.uk](https://archlang.uk).
-Roda inteiro no navegador (site estático, sem servidor), pronto para o GitHub Pages.
+Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/package/@chanmeng666/archlang)
+(o mesmo do playground) e roda inteiro no navegador: site estático, sem servidor, pronto para o GitHub Pages.
 
 - **Código à esquerda, desenho à direita**, recompilando enquanto você digita.
-- Clique num elemento do desenho para ir à linha do código; erros e avisos marcados nas linhas.
-- Abas **Dados** (áreas, esquadrias, paredes, áreas externas, modelo JSON), **Diagnósticos**,
-  **Módulos** e **Referência** da linguagem.
-- Arquivos salvos no próprio navegador; abrir/baixar `.arch`; exportar SVG, PNG, JSON e CSV;
+- Clique num elemento do desenho para ir à linha do código; erros e avisos marcados nas linhas, com o
+  código do erro, as dicas e a correção sugerida pelo compilador.
+- Plantas com vários pavimentos (`level`): uma página por pavimento.
+- `import` de bibliotecas `.arch` (do site ou salvas no navegador).
+- Abas **Dados** (`describe` oficial: áreas, esquadrias, quantitativos, áreas externas, zonas, lote e
+  JSON completo), **Diagnósticos**, **Módulos** e **Referência** da linguagem.
+- Arquivos salvos no próprio navegador; abrir e baixar `.arch`; exportar SVG, PNG, JSON e CSV;
   link de compartilhamento com o código embutido na URL.
-- Exemplos em `examples/` cobrindo todos os recursos da linguagem.
+- Exemplos em `examples/` cobrindo os recursos da linguagem, todos sem erros nem avisos no compilador oficial.
 
 ## Publicar no GitHub Pages
 
 1. No GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**.
-2. Escolha o branch (o deste trabalho, ou `main` depois do merge) e a pasta **`/ (root)`** → **Save**.
+2. Escolha o branch `main` e a pasta **`/ (root)`** → **Save**.
 3. Em 1–2 minutos o site fica em `https://<usuário>.github.io/archland/`.
 
-O arquivo `.nojekyll` faz o Pages servir os arquivos como estão. Em repositório **privado**, o Pages
-exige plano pago (Pro/Team); no plano gratuito, o repositório precisa ser público.
+O arquivo `.nojekyll` faz o Pages servir os arquivos como estão.
 
 ## Rodar localmente
 
@@ -27,8 +30,24 @@ Os módulos JavaScript precisam ser servidos por HTTP (abrir o `index.html` dire
 
 ```bash
 python3 -m http.server 8000      # depois abra http://localhost:8000
-node tests/run.mjs               # testes do compilador (Node 20+)
+node tests/run.mjs               # testes (Node 20+, sem npm install)
 ```
+
+## Compilador oficial
+
+O compilador fica em `vendor/archlang/`: os módulos ES do pacote npm que o navegador usa, minificados,
+com `LICENSE` (MIT, Chan Meng), `THIRD-PARTY-NOTICES.md` e `VERSION.json` (versão e hash de cada arquivo;
+os testes conferem). Para atualizar:
+
+```bash
+npm install -D -E @chanmeng666/archlang@<versão>
+npm run vendor                   # regenera vendor/archlang/
+npm test
+```
+
+`js/app/engine.js` é a ponte com a API oficial: lê os `import` recursivamente e monta o *World*
+(`makeVirtualWorld`), compila com `annotate` (posições `data-span` para o clique-para-código), roda o
+`describe` com quantitativos e converte os diagnósticos (`diagnosticToJson`).
 
 ## Exemplos
 
@@ -36,52 +55,52 @@ node tests/run.mjs               # testes do compilador (Node 20+)
 |---|---|
 | `00-introducao.arch` | cômodos relativos, `walls from rooms`, portas/janelas por borda, mobiliário por âncora |
 | `01-paredes.arch` | polilinhas, `close`, materiais, altura, `status`, arrimo, arcos, `dim radius` |
-| `02-comodos.arch` | absoluto, relativo com `align`/`gap`, polígono, arco, círculo, `strip`, pisos, `except`/`open`/`between … thickness`, `around` |
+| `02-comodos.arch` | absoluto, relativo com `align`/`gap`, polígono, arco, círculo, `strip`, pisos, varanda externa, `except`/`open`/`between … thickness`, `around`, paredes por pontos |
 | `03-portas-janelas.arch` | todos os tipos de porta e janela, dobradiça, sentido, `slide`, `open`, `sill`, `head`, vãos, posições, `set door` |
 | `04-mobiliario.arch` | catálogo, `anchor`/`flush`/`inset`, `against`, `rotate`, `facing`, `mirror`, itens fora do catálogo |
-| `05-cotas-eixos.arch` | `dims auto`, `dim faces/clear/text`, raio, diâmetro, `axes`, `axis.N`, `keep` |
-| `06-circulacao-vertical.arch` | `level`, escadas reta e em L com leque, elevador, escada rolante, vazio com guarda-corpo, alturas |
+| `05-cotas-eixos.arch` | `dims auto`, `dim faces/clear/text`, raio, diâmetro, `axes`, `axis.N`, pilares, `keep` |
+| `06-circulacao-vertical.arch` | `level`, `height`/`slab`/`clear`, `datum level`, escada em L com leque, elevador em 3 níveis, vazio com guarda-corpo, terraço |
 | `07-implantacao.arch` | `site` (lote, rua, hemisfério, cota, terreno), áreas externas, cercas, rotas, cobertura, cortes, norte girado |
-| `08-script.arch` | `let`, funções, `for`, `if`/`else if`, if-expressão, `while`, `set`, arrays, interpolação, componentes, `place`, `import`, `zone` |
+| `08-script.arch` | `let`, funções, `for`, `if`/`else`, if-expressão, `set`, arrays, interpolação, `zone`, componentes, `place`, `import` |
 | `09-folha.arch` | papel, escala, carimbo, quadros de áreas e esquadrias, legenda, notas, `sheet text` em português, `accTitle` |
-| `10-temas.arch` | `theme` (paletas, chaves, `from`) e `style` |
+| `10-temas.arch` | `theme` (paletas, chaves) e `style` |
 | `11-reforma.arch` | paredes existentes, a demolir e novas |
-| `casa-terrea.arch` | exemplo integrador: casa de 3 quartos em lote 12 × 30 m |
+| `casa-terrea.arch` | exemplo integrador: casa de 3 quartos em lote 12 × 30 m, folha A2 |
 
-`examples/lib/` contém as bibliotecas importadas pelo exemplo 08.
+`examples/lib/` contém as bibliotecas importadas pelo exemplo 08 (um módulo é um `plan` comum; só os
+componentes são exportados).
 
 ## Estrutura
 
 ```
 index.html, css/app.css      interface
-js/app/                      editor, visualizador, painéis, armazenamento local
-js/archlang/                 compilador ArchLang
-  lexer.js → parser.js → evaluator.js → resolver.js → describe.js / render.js
-  index.js                   API: compile(src, { modules, path }) → { pages[].svg, model, diagnostics }
+js/app/engine.js             ponte com o compilador oficial (imports, compile, describe, diagnósticos)
+js/app/                      editor, visualizador, painéis, armazenamento local, referência
+vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
 examples/                    exemplos .arch + index.json
-tests/run.mjs                testes do compilador
+tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
 
-O **modelo** (`result.model`, visível na aba Dados → JSON) traz, por pavimento, cômodos (área no eixo,
-área útil, perímetro, usos, piso, zona), paredes (comprimento, espessura, material, situação, área de face
-bruta e líquida), esquadrias (tipo, largura, peitoril, verga), mobiliário, áreas externas, adjacências e
-acessos, além do lote e de indicadores prévios (taxa de ocupação e coeficiente de aproveitamento).
+O **modelo** (`result.model`, visível na aba Dados → JSON) é o `describe()` oficial: cômodos (área no
+eixo, área útil, usos, adjacências), portas, janelas e vãos, quantitativos (paredes por categoria,
+perímetros, esquadrias por tipo e largura), áreas externas, zonas, lote, alturas e acessos; por pavimento
+em `result.levels`.
 
-## Próximos módulos
+## Próximos passos
 
-Planejados em `js/modules/registry.js`, todos lendo o modelo acima:
+Recursos avançados do compilador oficial, em issues próprias:
 
-- **Quantitativos** — alvenaria por espessura/material descontando vãos, pisos e revestimentos por ambiente,
-  esquadrias, rodapés, forro e pintura; exportação para planilha e vínculo a composições SINAPI.
-- **Parâmetros urbanísticos** — TO, CA, permeabilidade, recuos e gabarito por perfil municipal.
-- **Geração automática de plantas** — alternativas `.arch` a partir de programa de necessidades e lote.
-- **Projetos complementares** — elétrica, hidrossanitário e estrutura derivados da arquitetura.
+- Exportações DXF, PDF, Plan JSON, ASCII e quantitativos; vistas axonométricas (#2).
+- Verificação: lint por perfil, programa de necessidades (intent), pontuação e impacto de alterações (#3).
+- Assistência de edição: autocompletar, hover, definição, renomear, correções rápidas e formatador (#4).
+
+Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: quantitativos com vínculo SINAPI,
+parâmetros urbanísticos, geração automática de plantas e projetos complementares.
 
 ## Limitações
 
-- O compilador é uma implementação própria a partir da especificação pública da linguagem; o desenho
-  pode diferir em detalhes do compilador oficial, e alguns recursos avançados (intents, `score`,
-  exportação DXF/PDF, 3D) não estão implementados.
-- Áreas e indicadores são calculados a partir da geometria declarada; confira-os contra o projeto e a
-  legislação antes de usar em documento oficial.
+- Áreas e quantitativos vêm da geometria declarada; confira-os contra o projeto e a legislação antes de
+  usar em documento oficial.
+- O compilador está em inglês: mensagens de erro e textos fixos da folha saem em inglês, exceto os que o
+  arquivo traduz com `sheet text`.

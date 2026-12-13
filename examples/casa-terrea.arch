@@ -11,11 +11,12 @@ plan "Casa térrea — 3 quartos" {
   north 15
   dims auto all
   height 2800
-  datum level 150
   legend
-  schedule rooms net openings sizes outdoor
+  schedule rooms net
+  schedule openings sizes
+  schedule outdoor
   title {
-    project "Residência unifamiliar — Lote 12 x 30 m"
+    project "Residência — lote 12 x 30 m"
     drawn_by "Eng. Civil"
     date "2026-12-13"
     number "ARQ-01"
@@ -29,33 +30,33 @@ plan "Casa térrea — 3 quartos" {
     width "LARG." type "TIPO" hand "MÃO" left "esq." right "dir." exterior "externa" window "janela" legend "LEGENDA"
     notes "NOTAS" net "útil" not_to_scale "SEM ESCALA" decimal "," outdoor_schedule "ÁREAS EXTERNAS" kind "TIPO"
     poche "alvenaria" hinged "giro" sliding "correr" casement "maxim-ar" double "2 folhas" glazed_sliding "correr vidro"
-    lawn "grama" paving "piso externo" driveway "garagem" planting "jardim" patio "pátio"
+    lawn "grama" paving "piso externo" driveway "garagem" planting "jardim" patio "pátio" deck "deck"
+    grass "grama" tarmac "asfalto" floor "piso" route_ped "acesso de pedestres"
+    area_basis "Áreas úteis, sem paredes (* contorno)"
   }
 
   site {
     street south
     hemisphere south
     boundary (0,0) (12000,0) (12000,30000) (0,30000)
-    ground 0
+    ground -150
   }
 
   # ---------- casa: íntima ao fundo, social à frente (recuo frontal 8 m) ----------
   zone intima "Área íntima" {
     room id=suite at (1500,12000) size 3600x3600 label "Suíte" uses bedroom
-    room id=bsuite right-of suite size 1500x2000 align top label "Banho suíte" uses bath floor tile
-    room id=banho right-of bsuite size 1500x2000 align top label "Banho" uses bath floor tile
-    room id=circ below bsuite size 3000x1600 align left label "Circ." uses hall
-    room id=q2 right-of banho size 2400x3600 align top label "Quarto 2" uses bedroom
-    room id=q3 below suite size 3600x3400 align left label "Quarto 3" uses bedroom
+    room id=bsuite right-of suite align top size 1500x2000 label "Banho suíte" uses bath floor tile
+    room id=banho right-of bsuite align top size 1500x2000 label "Banho" uses bath floor tile
+    room id=circ below bsuite align left size 3000x1600 label "Circ." uses hall
+    room id=q2 right-of banho align top size 2400x3600 label "Quarto 2" uses bedroom
+    room id=q3 below suite align left size 3600x3400 label "Quarto 3" uses bedroom
   }
   zone social "Área social" {
-    room id=estar right-of q3 size 5400x3400 align top label "Estar / Jantar" uses living dining floor tile
-    room id=servico below q3 size 3000x3000 align left label "Serviço" uses laundry floor tile
-    room id=cozinha right-of servico size 3000x3000 align top label "Cozinha" uses kitchen floor tile
-    room id=varanda right-of cozinha size 3000x3000 align top label "Varanda" uses balcony floor tile
+    room id=estar right-of q3 align top size 5400x3400 label "Estar / Jantar" uses living dining floor tile
+    room id=servico below q3 align left size 3000x3000 label "Serviço" uses utility floor tile
+    room id=cozinha right-of servico align top size 3000x3000 label "Cozinha" uses kitchen floor tile
   }
   walls from rooms exterior 150 partition 120 {
-    except varanda
     open between estar and circ
   }
 
@@ -93,10 +94,10 @@ plan "Casa térrea — 3 quartos" {
   furniture shower in banho anchor top-left flush
   furniture wc against banho.right offset 1300
   furniture bed in q2 anchor top-left flush
-  furniture desk against q2.right offset 2700
+  furniture desk against q2.right offset 2700 size 1000x500
   furniture double_bed in q3 anchor top flush
   furniture wardrobe against q3.bottom offset 1800 size 2400x600
-  furniture sofa against estar.top offset 4200
+  furniture sofa against estar.top offset 4200 size 2200x900
   furniture dining_table at (6600,17400) size 1400x800
   furniture kitchen_sink against cozinha.bottom offset 1500
   furniture stove against cozinha.right offset 1800
@@ -107,6 +108,7 @@ plan "Casa térrea — 3 quartos" {
 
   # cobertura e área externa
   roof overhang 600
+  outdoor id=varanda deck at (7500,19000) size 3000x3000 label "Varanda"
   outdoor id=quintal lawn at (200,200) size 11600x11200 label "Quintal"
   outdoor id=jardim lawn at (1500,22600) size 3900x7400 label "Jardim"
   outdoor id=acesso paving at (5400,22600) size 1100x7400 label "Acesso"

@@ -38,7 +38,7 @@ plan "Introdução — Studio" {
   furniture stove against estar.top offset 3500
   furniture fridge against estar.top offset 4150
   furniture dining_table at (1600,1300) size 1400x800
-  furniture sofa in estar anchor bottom-left flush inset 200
+  furniture sofa in estar anchor bottom-left flush inset 200 size 2000x900
   furniture double_bed in quarto anchor top flush
   furniture nightstand at (6450,100)
   furniture nightstand at (8600,100)

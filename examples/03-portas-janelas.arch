@@ -4,9 +4,10 @@
 #   barn, bifold, garage, glazed_sliding
 # window [id=] <tipo> … — tipos: casement (padrão), fixed, sliding, tilt, tilt_turn
 # opening … — vão sem esquadria
-# Posição ao longo da parede: center | <n>% | <mm> | <mm> from start|end | <mm> from <cômodo>.<borda>
+# Posição por cômodos (between / on <cômodo>.<borda>): center | <mm> from start|end | <mm> from <cômodo>.<borda>
+# Posição numa parede nomeada (on <parede>): <mm> | <n>% | as mesmas formas acima
 # Folha: hinge left|right (ou near start|end), swing in|out|inward|outward|into <cômodo>
-# Correr: slide left|right   Abertura parcial: open <graus>   Alturas: head <mm>, sill <mm>
+# Correr: slide left|right   Abertura parcial (desenho): open 0..1   Alturas: head <mm>, sill <mm>
 # set door(swing: out) muda o padrão do bloco em diante.
 
 plan "Portas e janelas — todos os tipos" {
@@ -20,23 +21,23 @@ plan "Portas e janelas — todos os tipos" {
   room id=s2 right-of s1 size 4000x4000 label "Correr" uses office
   room id=s3 right-of s2 size 4000x4000 label "Dupla" uses office
   room id=s4 right-of s3 size 4000x4000 label "Garagem" uses garage
-  room id=corr below s1 size 16000x1500 align left label "Corredor" uses circulation
-  room id=t1 below corr size 4000x4000 align left label "Janelas 1" uses office
+  room id=corr below s1 align left size 16000x1500 label "Corredor" uses circulation
+  room id=t1 below corr align left size 4000x4000 label "Janelas 1" uses office
   room id=t2 right-of t1 size 4000x4000 label "Janelas 2" uses office
   room id=t3 right-of t2 size 4000x4000 label "Vãos" uses office
   room id=t4 right-of t3 size 4000x4000 label "Padrões" uses office
   walls from rooms exterior 200 partition 100
 
   # --- portas de giro: dobradiça e sentido de abertura
-  door id=d_esq between s1 and corr at 25% width 800 hinge left swing into s1
-  door id=d_dir between s1 and corr at 75% width 800 hinge right swing into corr
+  door id=d_esq between s1 and corr at 1000 from start width 800 hinge left swing into s1
+  door id=d_dir between s1 and corr at 3000 from start width 800 hinge right swing into corr
   door id=d_ext on s1.top at 1000 from start width 900 swing outward
   door id=d_int on s1.left at center width 900 swing inward
   door between s1 and s2 at 1200 from s1.top width 800 hinge near end swing into s2
 
   # --- correr (com abertura parcial open 0..1), embutir, celeiro, camarão
-  door id=d_cor sliding between s2 and corr at 30% width 900 slide left open 0.5
-  door id=d_emb pocket between s2 and corr at 75% width 800 slide right
+  door id=d_cor sliding between s2 and corr at 1000 from start width 900 slide left open 0.5
+  door id=d_emb pocket between s2 and corr at 3000 from start width 800 slide left
   door id=d_cel barn on s2.top at center width 1000
   door id=d_cam bifold between s2 and s3 at 2800 from start width 1200
 
@@ -54,7 +55,7 @@ plan "Portas e janelas — todos os tipos" {
   window id=w_correr sliding on t1.left at center width 2000 sill 1000 head 2100
   window id=w_tomb tilt on t2.bottom at 1000 from start width 800 sill 1600
   window id=w_osc tilt_turn on t2.bottom at 3000 from start width 900 hinge right
-  window on t2.right at 20% width 600 sill 1800
+  window on s4.right at 1000 from start width 600 sill 1800
   door between t1 and corr at center width 800 swing into t1
   door between t2 and corr at center width 800 swing into t2
 
