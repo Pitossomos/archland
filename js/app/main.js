@@ -208,7 +208,9 @@ async function runCompile({ fit = false } = {}) {
   }
   if (seq !== state.compileSeq) return;
   state.result = result;
-  if (state.page >= result.pages.length) state.page = 0;
+  // com erro o compilador não desenha: as páginas (e o pavimento escolhido) são as do último desenho válido
+  const shown = result.ok ? result : state.lastGood;
+  if (state.page >= (shown ? shown.pages.length : 0)) state.page = 0;
 
   // diagnósticos
   const errs = result.diagnostics.filter((d) => d.severity === 'error').length;
@@ -220,11 +222,12 @@ async function runCompile({ fit = false } = {}) {
   badge.textContent = errs || warns;
   badge.className = errs ? 'badge' : 'badge warn';
 
-  // desenho (com erro o compilador não desenha: mantém o último desenho válido)
-  renderLevels();
-  if (result.pages.length) showPage({ keepView: !fit });
-  else if (!state.lastGood) viewer.show(result.errorSvg || null);
+  // desenho (com erro, mantém o último desenho válido, marcado como desatualizado)
   if (result.ok) state.lastGood = result;
+  renderLevels();
+  if (result.ok) showPage({ keepView: !fit });
+  else if (!state.lastGood) viewer.show(result.errorSvg || null);
+  viewer.setStale(!result.ok && !!state.lastGood);
 
   // barra de estado
   const parts = [];
@@ -246,7 +249,7 @@ async function runCompile({ fit = false } = {}) {
 
 /** Mostra a página (pavimento) atual no visualizador, com clique-para-código. */
 function showPage({ keepView = true } = {}) {
-  const r = state.result;
+  const r = state.result && state.result.ok ? state.result : state.lastGood;
   const page = r && r.pages[state.page];
   if (!page) return;
   viewer.show(page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
@@ -262,7 +265,8 @@ const renderDataTab = () => renderData($('panel-data'), state.result, { page: st
 
 function renderLevels() {
   const box = $('levels');
-  const pages = state.result ? state.result.pages : [];
+  const shown = state.result && state.result.ok ? state.result : state.lastGood;
+  const pages = shown ? shown.pages : [];
   if (pages.length <= 1) { box.innerHTML = ''; return; }
   box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}">${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
   for (const b of box.querySelectorAll('button')) {
@@ -400,6 +404,7 @@ for (const b of document.querySelectorAll('[data-export]')) {
 async function exportAs(kind) {
   const r = state.result;
   if (!r || !r.ok || !r.pages.length) { toast('Corrija os erros antes de exportar.'); return; }
+  if ((kind === 'json' || kind === 'csv') && !r.model) { toast('O compilador não conseguiu descrever a planta (veja a aba Dados).'); return; }
   const page = r.pages[state.page];
   const suffix = r.pages.length > 1 ? `-pav${page.level}` : '';
   if (kind === 'svg') download(`${baseName()}${suffix}.svg`, page.svg, 'image/svg+xml');

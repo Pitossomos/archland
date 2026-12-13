@@ -43,6 +43,10 @@ const card = (v, k) => `<div class="card"><div class="v">${esc(v)}</div><div cla
  */
 export function renderData(el, result, { page = 0, lineOfId = () => 0 } = {}) {
   const m = result && result.model;
+  if (result && result.ok && !m) {
+    el.innerHTML = `<div class="panel-inner muted">A planta compilou, mas o compilador não conseguiu descrevê-la: ${esc(result.describeError || 'erro desconhecido')}</div>`;
+    return;
+  }
   if (!m || !result.ok) {
     el.innerHTML = '<div class="panel-inner muted">Compile uma planta sem erros para ver os dados.</div>';
     return;
@@ -62,7 +66,10 @@ export function renderData(el, result, { page = 0, lineOfId = () => 0 } = {}) {
   if (levels) h += card(levels.length, 'pavimentos');
   h += card(sum('doors') ?? 0, 'portas');
   h += card(sum('windows') ?? 0, 'janelas');
-  if (m.totals && m.totals.outdoor_area_m2) h += card(fmt(m.totals.outdoor_area_m2) + ' m²', 'áreas externas');
+  // em plantas com pavimentos, as áreas externas ficam em levels[i].outdoor
+  const outdoorAll = levels ? levels.flatMap((l) => l.outdoor || []) : m.outdoor || [];
+  const outdoorArea = outdoorAll.reduce((a, o) => a + (o.area_m2 || 0), 0);
+  if (outdoorArea) h += card(fmt(outdoorArea) + ' m²', 'áreas externas');
   if (m.site && m.site.lot_area_m2) h += card(fmt(m.site.lot_area_m2) + ' m²', 'área do lote');
   h += '</div>';
   if (m.caption) h += `<p class="muted">${esc(m.caption)}</p>`;
@@ -148,7 +155,7 @@ export function renderData(el, result, { page = 0, lineOfId = () => 0 } = {}) {
   }
 
   // ---- externos, zonas, mobiliário, lote
-  const outdoor = m.outdoor || [];
+  const outdoor = L.outdoor || [];
   if (outdoor.length) {
     h += '<h3>Áreas externas</h3>';
     h += table([

@@ -198,6 +198,9 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .stage svg { display: block; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35); background: #fff; }
 .stage svg [data-line] { cursor: pointer; }
 .stage svg [data-line]:hover { filter: drop-shadow(0 0 2px rgba(47, 111, 176, 0.9)); }
+.stage.stale svg { opacity: 0.55; }
+.stage.stale svg [data-line] { cursor: default; }
+.stage.stale svg [data-line]:hover { filter: none; }
 .stage svg .hl { filter: drop-shadow(0 0 3px rgba(220, 38, 38, 0.95)); }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #f4f2ee; font-size: 15px; }
 .tooltip {

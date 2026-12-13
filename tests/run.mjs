@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Arch, compilePlan, joinPath, lineIndex, importSpecs } from '../js/app/engine.js';
-import { roomsCsv } from '../js/app/panels.js';
+import { Arch, compilePlan, joinPath, lineIndex, importSpecs, buildWorld, topModule } from '../js/app/engine.js';
+import { roomsCsv, renderData } from '../js/app/panels.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const exDir = path.join(root, 'examples');
@@ -87,6 +87,34 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(at(0).line === 1 && at(4).line === 2 && at(5).col === 2 && at(8).line === 4, 'lineIndex');
   ok(importSpecs('# import "a.arch": x\n  import "b.arch" as b\nimport "c.arch": y').join() === 'b.arch,c.arch', 'importSpecs ignora comentários');
   ok(Arch.offsetToLineCol('ab\ncd', 3).line === 2, 'offsetToLineCol oficial');
+}
+{ // componente importado posicionado dentro de componente local: id resolvido segmento a segmento
+  const mods = {
+    'lib/b.arch': 'plan "b" {\n  component cb() {\n    room id=r at (0,0) size 3000x3000 label "R"\n  }\n}\n',
+    'lib/a.arch': 'plan "a" {\n  import "b.arch": cb\n  component ca() {\n    cb()\n  }\n}\n',
+    'lib/c.arch': 'plan "c" {\n  import "d.arch": cd\n  component cc() {\n    room id=r at (0,0) size 2000x2000\n  }\n}\n',
+    'lib/d.arch': 'plan "d" {\n  component cd() {\n    room id=r at (0,0) size 2000x2000\n  }\n}\n',
+  };
+  const fm = async (p) => mods[p] ?? null;
+  const src = 'plan "T" {\n  units mm\n  import "lib/b.arch": cb\n  component loc() {\n    place cb() as b at (0,0)\n  }\n  component outro() {\n    room id=r at (0,0) size 1000x1000\n  }\n  place loc() as w at (0,0)\n  place outro() as b at (5000,0)\n}\n';
+  const r = await compilePlan(src, { fetchModule: fm });
+  ok(r.ok && r.instanceLine('w.b.r') === 5, `place interno do componente local: ${r.instanceLine('w.b.r')}`);
+  ok(r.instanceLine('b.r') === 0, 'alias homônimo do plano não usa o place de dentro do componente');
+  // diagnóstico de módulo importado com "./": linha do import (canônica)
+  const r2 = await compilePlan('plan "T" {\n  units mm\n  import "./lib/a.arch": ca\n  place ca() as k at (0,0)\n}\n', { fetchModule: fm });
+  const d2 = r2.diagnostics.find((d) => d.file === 'lib/a.arch');
+  ok(d2 && d2.line === 3, `diagnóstico de "./lib/a.arch" na linha do import: ${d2 && d2.line}`);
+  // módulo aninhado (lib/d.arch via lib/c.arch): a cadeia de imports sobe até o import do arquivo principal
+  const { parents } = await buildWorld('plan "T" {\n  import "./lib/c.arch": cc\n}\n', fm);
+  ok(parents['lib/d.arch'] === 'lib/c.arch' && topModule('lib/d.arch', parents) === 'lib/c.arch' && topModule('lib/c.arch', parents) === 'lib/c.arch', `cadeia de imports: ${JSON.stringify(parents)}`);
+}
+{ // aba Dados: áreas externas por pavimento (describe põe em levels[i].outdoor)
+  const r = results['06-circulacao-vertical.arch'];
+  const el = { innerHTML: '' };
+  renderData(el, r, { page: 2 });
+  ok(/Áreas externas/.test(el.innerHTML) && /áreas externas<\/div>/.test(el.innerHTML), 'sobrado: deck do pavimento 2 na aba Dados');
+  renderData(el, { ...r, model: null, describeError: 'falhou X' });
+  ok(/falhou X/.test(el.innerHTML), 'falha do describe aparece na aba Dados');
 }
 { // CSV do quadro de áreas
   const csv = roomsCsv(results['casa-terrea.arch']).split('\n');

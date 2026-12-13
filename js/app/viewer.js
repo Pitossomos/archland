@@ -13,6 +13,7 @@ export class Viewer {
     this.k = 1; this.x = 0; this.y = 0;
     this.svgW = 0; this.svgH = 0;
     this.fitted = true;
+    this.stale = false;
     this.pointers = new Map();
     this.bind();
     new ResizeObserver(() => { if (this.fitted) this.fit(); }).observe(this.el);
@@ -163,7 +164,18 @@ export class Viewer {
     });
   }
 
+  /**
+   * Desenho desatualizado: o código tem erros e o desenho é o da última compilação válida,
+   * então as linhas anotadas podem não bater mais com o código; o clique-para-código fica desligado.
+   */
+  setStale(stale) {
+    this.stale = !!stale;
+    this.stage.classList.toggle('stale', this.stale);
+    if (this.stale) this.tooltip.hidden = true;
+  }
+
   target(e) {
+    if (this.stale) return null;
     const t = document.elementFromPoint(e.clientX, e.clientY);
     return t && t.closest ? t.closest('[data-line]') : null;
   }
@@ -202,6 +214,7 @@ export class Viewer {
   /** Destaca os elementos de uma linha do código. */
   highlightLine(line) {
     for (const n of this.stage.querySelectorAll('.hl')) n.classList.remove('hl');
+    if (this.stale) return 0;
     const nodes = this.stage.querySelectorAll(`[data-line="${line}"]`);
     for (const n of nodes) n.classList.add('hl');
     return nodes.length;

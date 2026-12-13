@@ -38,20 +38,29 @@ export function importSpecs(src) {
  */
 export async function buildWorld(src, fetchModule) {
   const files = {};
-  const queue = importSpecs(src).map((s) => joinPath('', s));
+  const parents = {}; // módulo → quem o importou primeiro ('' = arquivo principal)
+  const queue = importSpecs(src).map((s) => [joinPath('', s), '']);
   const seen = new Set();
   while (queue.length) {
-    const p = queue.shift();
+    const [p, from] = queue.shift();
     if (seen.has(p)) continue;
     seen.add(p);
+    parents[p] = from;
     if (p.startsWith('../') || !p.endsWith('.arch')) continue; // fora da raiz: o compilador acusa
     let text = null;
     try { text = await fetchModule(p); } catch (e) { text = null; }
     if (text == null) continue;
     files[p] = text;
-    for (const s of importSpecs(text)) queue.push(joinPath(dirOf(p), s));
+    for (const s of importSpecs(text)) queue.push([joinPath(dirOf(p), s), p]);
   }
-  return { files, world: Arch.makeVirtualWorld(files) };
+  return { files, parents, world: Arch.makeVirtualWorld(files) };
+}
+
+/** Sobe pela cadeia de imports até o módulo importado diretamente pelo arquivo principal. */
+export function topModule(file, parents) {
+  let f = file;
+  for (let i = 0; i < 64 && parents[f]; i++) f = parents[f];
+  return f;
 }
 
 // ---------------------------------------------------------------- posições no código
@@ -80,26 +89,44 @@ function walk(nodes, fn) {
 }
 
 /**
- * Instâncias cujos elementos vêm de outro arquivo (componente importado): o desenho
- * traz posições do módulo, então o clique leva à linha do `place` no arquivo principal.
- * @returns {Map<string, {line: number, file: string}>}
+ * Linha do `place` para elementos que vêm de outro arquivo (componente importado):
+ * o desenho traz posições do módulo, então o clique leva à linha do `place` no arquivo
+ * principal. O id é resolvido segmento a segmento (`w.b.r`: instância `w` de um componente
+ * local que posiciona `b`, importado), pois os aliases dentro de componentes são relativos.
+ * Devolve 0 quando o elemento é do próprio arquivo (vale a posição de data-span).
+ * @returns {(id: string) => number}
  */
-export function importedInstances(ast) {
-  const out = new Map();
-  if (!ast) return out;
-  const fileOf = new Map();
+export function instanceResolver(ast) {
+  if (!ast) return () => 0;
+  const imported = new Set();
   for (const imp of ast.imports || []) {
-    if (imp.wholeAs) fileOf.set(imp.wholeAs, imp.spec);
-    for (const it of imp.items || []) fileOf.set(it.alias || it.name, imp.spec);
+    if (imp.wholeAs) imported.add(imp.wholeAs);
+    for (const it of imp.items || []) imported.add(it.alias || it.name);
   }
-  walk(ast.body, (n) => {
-    if (n.kind === 'place' && n.alias && fileOf.has(n.name)) out.set(n.alias, { line: n.line, file: fileOf.get(n.name) });
-  });
-  const comps = Array.isArray(ast.components) ? ast.components : Object.values(ast.components || {});
-  for (const c of comps) walk(c && c.body, (n) => {
-    if (n.kind === 'place' && n.alias && fileOf.has(n.name)) out.set(n.alias, { line: n.line, file: fileOf.get(n.name) });
-  });
-  return out;
+  const placesOf = (body) => {
+    const m = new Map();
+    walk(body, (n) => { if (n.kind === 'place' && n.alias && !m.has(n.alias)) m.set(n.alias, n); });
+    return m;
+  };
+  const comps = ast.components instanceof Map ? ast.components : new Map(Object.entries(ast.components || {}));
+  const compPlaces = new Map([...comps].map(([name, c]) => [name, placesOf(c && c.body)]));
+  // componentes chamados como macro (sem `place`) não criam prefixo: seus `place` internos
+  // aparecem em qualquer nível do id
+  const inline = new Map();
+  for (const m of compPlaces.values()) for (const [a, n] of m) if (!inline.has(a)) inline.set(a, n);
+  const top = placesOf(ast.body);
+  return (id) => {
+    const segs = String(id || '').split('.');
+    let scope = top;
+    for (let i = 0; i < segs.length - 1; i++) { // o último segmento é o próprio elemento
+      const n = scope.get(segs[i]) || inline.get(segs[i]);
+      if (!n) return 0;
+      if (imported.has(n.name)) return n.line;
+      scope = compPlaces.get(n.name);
+      if (!scope) return 0;
+    }
+    return 0;
+  };
 }
 
 // ---------------------------------------------------------------- compilação
@@ -111,21 +138,24 @@ export function importedInstances(ast) {
  */
 export async function compilePlan(src, { fetchModule = async () => null } = {}) {
   const t0 = (globalThis.performance || Date).now();
-  const { files, world } = await buildWorld(src, fetchModule);
+  const { files, parents, world } = await buildWorld(src, fetchModule);
   // onError: 'svg' devolve um cartão de erro desenhado quando a planta não compila
   const res = Arch.compile(src, { annotate: true, world, onError: 'svg' });
   const ok = res.errors.length === 0;
   let model = null;
+  let describeError = '';
   if (ok) {
     try {
       model = Arch.describe(src, { world, facts: ['quantities'] });
     } catch (e) {
-      model = null;
+      console.error(e);
+      describeError = String((e && e.message) || e);
     }
   }
   const at = lineIndex(src);
-  const imported = importedInstances(res.ast);
-  const importLine = new Map((res.ast?.imports || []).map((i) => [i.spec, i.line]));
+  const instanceLine = instanceResolver(res.ast);
+  // chave canônica ("./lib/a.arch" → "lib/a.arch"), como o compilador informa em `file`
+  const importLine = new Map((res.ast?.imports || []).map((i) => [joinPath('', i.spec), i.line]));
 
   const diagnostics = res.diagnostics.map((d) => {
     let j;
@@ -144,7 +174,7 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
     if (out.file) {
       // diagnóstico dentro de um módulo importado: aponta para a linha do import
       out.fileLine = out.line;
-      out.line = importLine.get(out.file) || 1;
+      out.line = importLine.get(topModule(out.file, parents)) || 1;
       out.col = 1;
     } else if (d.span) {
       const end = at(d.span.end);
@@ -165,14 +195,12 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
     pages,
     levels,
     model,
+    describeError,
     ast: res.ast || null,
     diagnostics,
     files,
     lineOf: (offset) => at(offset).line,
-    instanceLine: (id) => {
-      const head = String(id || '').split('.')[0];
-      return imported.has(head) ? imported.get(head).line : 0;
-    },
+    instanceLine,
     ms: (globalThis.performance || Date).now() - t0,
   };
 }

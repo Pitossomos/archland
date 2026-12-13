@@ -24,4 +24,5 @@ jobs:
           node-version: 20
       - run: npm ci --ignore-scripts
       - run: npm run vendor
-      - run: git diff --exit-code -- vendor/
+      # inclui arquivos novos não rastreados (git diff sozinho os ignora)
+      - run: git status --porcelain -- vendor/ && test -z "$(git status --porcelain -- vendor/)"
