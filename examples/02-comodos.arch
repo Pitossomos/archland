@@ -1,0 +1,74 @@
+# 02 — Cômodos
+#
+# Formas: retângulo absoluto (at … size), relativo (right-of / left-of / below / above
+# com align start|center|end e gap), polygon (com arcos), circle e strip (faixa de
+# cômodos encadeados). Cláusulas: label [at (x,y)], uses <usos…>, floor <acabamento>.
+# Paredes: walls from rooms (except / open between [width] / between … thickness)
+# e paredes explícitas between A and B / around [A B].
+
+plan "Cômodos — formas e paredes derivadas" {
+  units mm
+  north up
+
+  # bloco 1: absoluto + relativos com alinhamento e afastamento
+  room id=sala at (0,0) size 5000x4000 label "Sala" uses living floor timber
+  room id=cozinha right-of sala size 3000x3000 align top label "Cozinha" uses kitchen floor tile
+  room id=servico below cozinha size 3000x1000 align right label "Serviço" uses laundry floor tile
+  room id=hall below sala size 1500x2500 align left label "Hall" uses hall floor stone
+  room id=suite right-of hall size 3500x3500 align top label "Suíte" uses bedroom floor carpeting
+  room id=wc right-of suite size 3000x2500 align top label "WC" uses bath floor tile
+
+  # a varanda encosta na sala; a edícula fica afastada 1,5 m da cozinha (gap)
+  room id=varanda above sala size 5000x1500 label "Varanda" uses balcony floor deck
+  room id=edicula right-of cozinha size 2500x2500 align top gap 1500 label "Edícula" uses storage
+
+  walls from rooms exterior 200 partition 120 {
+    except varanda                         # a varanda não recebe paredes
+    open between sala and hall width 1200  # vão aberto (sem porta) de 1,20 m
+    between sala and cozinha thickness 150 # divisória mais grossa neste trecho
+  }
+  door on hall.bottom at center width 1000 swing into hall
+  door between hall and suite at 600 from start width 800 swing into suite
+  door between suite and wc at 1500 from start width 700 swing into wc
+  door sliding on sala.top at center width 2400
+  door on edicula.bottom at center width 800 swing into edicula
+  window on cozinha.right width 1200
+  window on suite.bottom width 1500
+
+  # bloco 2: polígono em L com rótulo posicionado
+  room id=ele polygon (0,9000) (6000,9000) (6000,11500) (2500,11500) (2500,14000) (0,14000) label "Ateliê em L" at (1500,10500) uses office floor concrete
+
+  # bloco 3: polígono com trecho em arco e cômodo circular
+  room id=abside polygon (8000,9000) (12000,9000) (12000,12000) arc (8000,12000) radius 2000 label "Capela" uses living
+  room id=redondo circle at (16000,11000) radius 2000 label "Gazebo" uses terrace floor deck
+
+  # paredes explícitas para formas livres
+  wall id=muro_l exterior thickness 200 around [ele]
+  wall id=muro_abside exterior thickness 250 material brick around [abside]
+  wall id=muro_gazebo garden thickness 150 material concrete around [redondo]
+  door on ele.bottom at center width 900 swing into ele
+  door on abside.top at center width 1200 double swing into abside
+  opening on muro_gazebo at 25% width 1500
+
+  # bloco 4: strip — cômodos encadeados lado a lado com mesma profundidade
+  strip right at (0,16000) height 3000 gap 0 {
+    room id=q1 size 3000 label "Quarto 1" uses bedroom
+    room id=b1 size 1600 label "Banho" uses bath floor tile
+    room id=q2 size 3000 label "Quarto 2" uses bedroom
+  }
+  room id=corredor below q1 size 7600x1200 align left label "Corredor" uses circulation
+
+  # paredes entre pares de cômodos (alternativa a walls from rooms)
+  wall exterior thickness 200 around [q1 b1 q2 corredor]
+  wall partition thickness 100 between q1 and b1
+  wall partition thickness 100 between b1 and q2
+  wall partition thickness 100 between q1 and corredor
+  wall partition thickness 100 between b1 and corredor
+  wall partition thickness 100 between q2 and corredor
+  door between q1 and corredor at center width 800 swing into q1
+  door between b1 and corredor at center width 700 swing into b1
+  door between q2 and corredor at center width 800 swing into q2
+  door on corredor.left at center width 900 swing into corredor
+  window on q1.top width 1500
+  window on q2.top width 1500
+}

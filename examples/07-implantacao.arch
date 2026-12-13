@@ -1,0 +1,80 @@
+# 07 — Implantação: lote, área externa, cercas, rotas, cobertura e cortes
+#
+# site { street <lado>  hemisphere north|south  boundary (x,y)…  ground <mm>  datum <mm> "sistema"
+#        terrain { tri (x,y,z) (x,y,z) (x,y,z) … } }
+# outdoor <tipo> at … size … | polygon … [label] [rail <lados>] — lawn planting paving deck gravel
+#   water driveway patio balcony sand soil
+# fence picket|panel|post { pontos [close] }   route ped|veh|fire|service (x,y)… [label]
+# show route [tipos]   roof overhang <mm> | roof polygon …   section <nome> (a) -> (b) look <dir>
+# north <graus> — norte girado
+
+plan "Implantação — casa no lote" {
+  units mm
+  north 20
+  show route ped veh
+  schedule outdoor
+
+  site {
+    street south
+    hemisphere south
+    boundary (0,0) (15000,0) (15000,30000) (0,30000)
+    ground 0
+    datum 742300 "SIRGAS 2000 / RN IBGE"
+    terrain {
+      tri (0,0,1200) (15000,0,1000) (15000,30000,0)
+      tri (0,0,1200) (15000,30000,0) (0,30000,200)
+    }
+  }
+
+  # casa (recuo frontal de 5 m, laterais de 1,5 m)
+  room id=sala at (1500,9000) size 6000x5000 label "Sala" uses living
+  room id=cozinha right-of sala size 6000x5000 label "Cozinha" uses kitchen floor tile
+  room id=quarto above sala size 6000x4000 label "Quarto" uses bedroom
+  room id=banho right-of quarto size 2500x4000 label "Banho" uses bath floor tile
+  room id=suite right-of banho size 3500x4000 label "Suíte" uses bedroom
+  walls from rooms exterior 200 partition 100
+  door on sala.bottom at 1500 from start width 1000 swing into sala
+  door between sala and cozinha at center width 900 swing into cozinha
+  door between sala and quarto at 4500 from start width 800 swing into quarto
+  door between cozinha and suite at 2000 from start width 800 swing into suite
+  door between quarto and banho at 3000 from start width 700 swing into banho
+  door on cozinha.right at 3500 from start width 900 swing into cozinha
+  window on sala.bottom at 4200 from start width 2000
+  window on quarto.left width 1500
+  window on suite.right width 1500
+  window on banho.top width 600 sill 1600
+  window on cozinha.bottom width 1500
+
+  # cobertura com beiral de 600 mm em volta das paredes externas
+  roof overhang 600
+
+  # área externa
+  outdoor id=garagem driveway at (8000,14200) size 4500x15800 label "Garagem"
+  outdoor id=acesso paving polygon (2000,14200) (3200,14200) (3200,30000) (2000,30000) label "Acesso"
+  outdoor id=jardim lawn at (3400,15000) size 4400x14000 label "Jardim"
+  outdoor planting at (200,15000) size 1200x14800
+  outdoor id=fundos lawn polygon (200,200) (14800,200) (14800,4800) (200,4800) label "Quintal"
+  outdoor id=piscina water at (2000,1000) size 7000x3000 label "Piscina"
+  outdoor id=deck deck at (9500,1000) size 4500x3000 label "Deck"
+  outdoor gravel at (13000,5000) size 1800x8800
+  outdoor sand at (300,5000) size 1000x3000 label "Tanque de areia"
+  outdoor soil at (300,8200) size 1000x800 label "Horta"
+  outdoor patio at (1500,14200) size 500x800
+  # varanda em balanço com guarda-corpo nos três lados livres
+  outdoor id=varanda balcony at (9500,14200) size 3500x1200 rail left right bottom label "Varanda"
+
+  # cercas e muros de divisa
+  fence id=divisa panel { (0,30000) (0,0) (15000,0) (15000,30000) }
+  fence picket { (0,30000) (7500,30000) }
+  fence post { (12500,30000) (15000,30000) }
+  wall id=muro_fundo garden thickness 150 height 1800 { (0,-75) (15000,-75) }
+
+  # rotas (desenhadas porque `show route` está ligado acima)
+  route ped (2600,30500) (2600,14400) label "Pedestres"
+  route veh (10250,30500) (10250,16000) label "Veículos"
+  route fire (14500,30500) (14500,5000)
+
+  # cortes
+  section A (1000,11500) -> (14500,11500) look north
+  section B (4500,4000) -> (4500,15000) look east
+}

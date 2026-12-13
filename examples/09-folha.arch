@@ -1,0 +1,71 @@
+# 09 — Folha de desenho: papel, escala, carimbo, quadros e textos
+#
+# paper A4|A3|A2|A1|A0 [landscape|portrait]  scale 1:N [hidden] (sem scale = ajuste automático)
+# title { project "…" drawn_by "…" date "…" number "…" revision "…" } | title hidden
+# schedule rooms [net] | openings [sizes] | outdoor   legend [all]   notes "…" "…"
+# sheet text { chave "texto" … } — traduz os textos fixos da folha (aqui para português)
+# accTitle / accDescr — título e descrição acessíveis do SVG
+
+plan "Folha — Apartamento tipo" {
+  units mm
+  paper A3 landscape
+  scale 1:50
+  north up
+  dims auto overall
+  accTitle "Planta baixa do apartamento tipo"
+  accDescr "Apartamento de dois quartos com sala, cozinha, área de serviço e banho social."
+
+  title {
+    project "Residencial Cerrado — Bloco A"
+    drawn_by "Eng. Civil"
+    date "2026-12-13"
+    number "ARQ-01/05"
+    revision "R00"
+  }
+  schedule rooms net openings sizes
+  legend
+  notes "Cotas em milímetros; áreas em m²." "Área útil (net) descontada a espessura das paredes." "Conferir medidas no local antes da execução."
+
+  sheet text {
+    project "PROJETO"  drawn_by "DESENHO"  date "DATA"  number "PRANCHA"  revision "REVISÃO"
+    scale "ESCALA"  level "PAVIMENTO"  room_schedule "QUADRO DE ÁREAS"  no "Nº"  name "AMBIENTE"
+    area "ÁREA (m²)"  net_area "ÁREA ÚTIL (m²)"  subtotal "SUBTOTAL"  total "TOTAL"  no_zone "(sem zona)"
+    opening_schedule "QUADRO DE ESQUADRIAS"  tag "CÓD."  rooms "AMBIENTE(S)"  width "LARG."  type "TIPO"
+    hand "MÃO"  left "esq."  right "dir."  exterior "externa"  window "janela"  legend "LEGENDA"
+    notes "NOTAS"  net "útil"  up "SOBE"  down "DESCE"  not_to_scale "SEM ESCALA"  decimal ","
+    poche "alvenaria"  hinged "giro"  sliding "correr"  casement "maxim-ar"  fixed "fixa"  double "2 folhas"
+  }
+
+  room id=sala at (0,0) size 4200x5500 label "Estar / Jantar" uses living dining
+  room id=cozinha right-of sala size 2700x3000 align top label "Cozinha" uses kitchen floor tile
+  room id=servico below cozinha size 2700x1300 align left label "A. Serviço" uses laundry floor tile
+  room id=circ below servico size 2700x1200 align left label "Circ." uses hall
+  room id=q1 right-of cozinha size 3000x3200 align top label "Quarto 1" uses bedroom
+  room id=banho below q1 size 3000x2300 align left label "Banho" uses bath floor tile
+  room id=q2 below sala size 4200x3000 align left label "Quarto 2" uses bedroom
+  walls from rooms exterior 150 partition 100 { open between sala and circ }
+  door id=entrada on circ.bottom at center width 900 swing into circ
+  door between cozinha and servico at center width 800 sliding
+  door between circ and banho at center width 700 swing into banho
+  door between sala and q2 at 3500 from start width 800 swing into q2
+  door between sala and cozinha at 1200 from start width 800 swing into cozinha
+  door between q1 and banho at 900 from start width 800 swing into q1
+  window sliding on sala.left width 2400 sill 600
+  window on cozinha.top width 1200 sill 1100
+  window on servico.right width 600 sill 1500
+  window sliding on q1.top width 1500
+  window on banho.right width 600 sill 1600
+  window sliding on q2.left width 1500
+
+  furniture sofa in sala anchor top-right flush inset 100 rotate 90
+  furniture dining_table at (1700,4100) size 1400x800
+  furniture double_bed in q2 anchor right flush
+  furniture bed in q1 anchor top-right flush
+  furniture wc against banho.bottom offset 600
+  furniture basin against banho.right offset 1300
+  furniture shower in banho anchor top-left flush
+  furniture kitchen_sink against cozinha.right offset 1500
+  furniture stove against cozinha.top offset 1700
+  furniture fridge against cozinha.top offset 500
+  furniture washer against servico.bottom offset 2200
+}

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Archland — editor e visualizador de plantas ArchLang (.arch)</title>
+  <meta name="description" content="Editor e visualizador no navegador para plantas baixas escritas em ArchLang (.arch): código à esquerda, desenho à direita, dados e diagnósticos.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d3557'/%3E%3Cpath d='M7 25V7h18v18H7zm3-3h5v-5h-5v5zm0-8h12V10H10v4zm8 8h4v-5h-4v5z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="currentColor"/><path d="M7 25V7h18v18H7zm3-3h5v-5h-5v5zm0-8h12V10H10v4zm8 8h4v-5h-4v5z" fill="#fff"/></svg>
+      <span>Archland</span>
+    </div>
+    <div class="file-controls">
+      <label class="sr-only" for="file-select">Arquivo</label>
+      <select id="file-select" title="Exemplos e arquivos salvos neste navegador"></select>
+      <span id="file-state" class="file-state" title="Situação do arquivo"></span>
+    </div>
+    <nav class="actions" aria-label="Ações">
+      <button id="btn-new" title="Novo arquivo">Novo</button>
+      <button id="btn-open" title="Abrir arquivo .arch do computador">Abrir</button>
+      <button id="btn-download" title="Baixar o código (.arch)">Baixar .arch</button>
+      <div class="menu">
+        <button id="btn-export" aria-haspopup="true" title="Exportar desenho e dados">Exportar ▾</button>
+        <div class="menu-list" id="export-menu" hidden>
+          <button data-export="svg">Desenho (SVG)</button>
+          <button data-export="png">Desenho (PNG)</button>
+          <button data-export="json">Dados (JSON)</button>
+          <button data-export="csv">Cômodos (CSV)</button>
+        </div>
+      </div>
+      <button id="btn-share" title="Copiar link com o código embutido">Compartilhar</button>
+      <div class="menu">
+        <button id="btn-more" aria-haspopup="true" title="Mais opções">⋯</button>
+        <div class="menu-list right" id="more-menu" hidden>
+          <button id="btn-rename">Renomear arquivo</button>
+          <button id="btn-restore">Restaurar exemplo original</button>
+          <button id="btn-delete">Excluir arquivo salvo</button>
+          <hr>
+          <button id="btn-format">Normalizar indentação</button>
+        </div>
+      </div>
+      <input type="file" id="file-input" accept=".arch,.txt,text/plain" hidden>
+    </nav>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <section class="pane editor-pane" aria-label="Código">
+      <div class="pane-head">
+        <span class="pane-title">Código</span>
+        <span class="hint" id="cursor-pos">L1:C1</span>
+        <span class="spacer"></span>
+        <label class="toggle"><input type="checkbox" id="auto-compile" checked> compilar ao digitar</label>
+        <button id="btn-compile" class="small" title="Compilar (Ctrl+Enter)">Compilar</button>
+      </div>
+      <div class="editor" id="editor">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <div class="code-wrap">
+          <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Código ArchLang"></textarea>
+        </div>
+      </div>
+      <div class="statusbar" id="statusbar">
+        <span id="status-text">Pronto.</span>
+      </div>
+    </section>
+
+    <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" tabindex="0" title="Arraste para redimensionar"></div>
+
+    <section class="pane view-pane" aria-label="Visualização">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab active" data-tab="plan" aria-selected="true">Planta</button>
+        <button role="tab" class="tab" data-tab="data">Dados</button>
+        <button role="tab" class="tab" data-tab="diag">Diagnósticos <span class="badge" id="diag-badge" hidden></span></button>
+        <button role="tab" class="tab" data-tab="modules">Módulos</button>
+        <button role="tab" class="tab" data-tab="help">Referência</button>
+      </div>
+
+      <div class="tab-panel active" id="panel-plan" role="tabpanel">
+        <div class="view-toolbar">
+          <div class="levels" id="levels"></div>
+          <span class="spacer"></span>
+          <span class="hint" id="view-info"></span>
+          <button class="small" id="zoom-out" title="Afastar (−)">−</button>
+          <button class="small" id="zoom-fit" title="Enquadrar (0)">Enquadrar</button>
+          <button class="small" id="zoom-in" title="Aproximar (+)">+</button>
+        </div>
+        <div class="viewer" id="viewer" tabindex="0" aria-label="Desenho: arraste para mover, role para ampliar, clique num elemento para ir ao código">
+          <div class="stage" id="stage"></div>
+          <div class="empty" id="viewer-empty" hidden>Nada para desenhar ainda.</div>
+          <div class="tooltip" id="tooltip" hidden></div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="panel-data" role="tabpanel"></div>
+      <div class="tab-panel" id="panel-diag" role="tabpanel"></div>
+      <div class="tab-panel" id="panel-modules" role="tabpanel"></div>
+      <div class="tab-panel doc" id="panel-help" role="tabpanel"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>Este site precisa de JavaScript habilitado.</noscript>
+  <script type="module" src="js/app/main.js"></script>
+</body>
+</html>

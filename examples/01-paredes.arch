@@ -1,0 +1,56 @@
+# 01 — Paredes
+#
+# Recursos: wall <categoria> thickness … { pontos [close] }, id=, materiais de hachura
+# (poche, concrete, brick, insulation, tile, none) com scale/angle, height, status
+# (existing | demolish | new), retaining left|right e trechos curvos com arc.
+
+plan "Paredes — polilinhas, materiais e arcos" {
+  units mm
+  north up
+  legend
+
+  # anel externo fechado em alvenaria (brick) — `close` liga o último ponto ao primeiro
+  wall id=casca exterior thickness 250 material brick { (0,0) (12000,0) (12000,8000) (0,8000) close }
+
+  # divisórias: polilinhas abertas com materiais diferentes
+  wall id=p1 partition thickness 150 material concrete { (4000,0) (4000,8000) }
+  wall id=p2 partition thickness 100 material tile scale 1.5 angle 30 { (8000,0) (8000,4000) (12000,4000) }
+  wall id=p3 partition thickness 120 material insulation { (8000,5500) (8000,8000) }
+  wall id=p4 partition thickness 100 material none { (4000,4000) (6500,4000) }
+
+  # mureta baixa (height) — a altura não muda o desenho, só os fatos
+  wall id=mureta exterior thickness 100 height 1100 { (0,10000) (12000,10000) }
+
+  # reforma: parede existente a demolir (tracejada) e parede nova (cheia)
+  wall id=velha partition thickness 100 status demolish { (6500,4000) (8000,4000) }
+  wall id=nova partition thickness 100 status new { (6500,4000) (6500,8000) }
+
+  # muro de arrimo: o lado da terra (right = à direita do sentido do traçado)
+  wall id=arrimo garden thickness 300 retaining right { (14000,0) (14000,10000) }
+
+  # arcos: `arc (x,y) radius R [cw|ccw] [major]` curva o trecho a partir do ponto anterior
+  wall id=baia exterior thickness 250 {
+    (0,13000) (2400,13000) arc (5400,13000) radius 1900 (5800,13000) (5800,19800) (0,19800) close
+  }
+  room id=sala polygon (0,13000) (2400,13000) arc (5400,13000) radius 1900 (5800,13000) (5800,19800) (0,19800) label "Sala com baia" uses living
+  door on baia at 12000 width 900
+  window on baia at 4100 width 1600
+  dim radius baia
+
+  # rotunda: dois semicírculos formam um círculo fechado
+  wall id=rotunda partition thickness 200 {
+    (16000,16000)
+    arc (8000,16000) radius 4000
+    arc (16000,16000) radius 4000
+  }
+
+  # cômodos só para dar nome aos espaços
+  room id=a at (0,0) size 4000x8000 label "A" uses living
+  room id=b at (4000,0) size 4000x4000 label "B"
+  room id=c at (8000,0) size 4000x4000 label "C"
+  room id=d at (4000,4000) size 2500x4000 label "D"
+  room id=e at (6500,4000) size 5500x4000 label "E"
+  door id=porta on casca at 5% width 1000 swing inward
+  window on casca at 6000 width 2000
+  window on casca at 10000 width 1500
+}

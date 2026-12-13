@@ -1,0 +1,52 @@
+# 10 — Temas e estilos
+#
+# theme default|blueprint|mono|dark|presentation|rendered — paleta base
+# theme [nome] { chave: valor } — troca cores pontuais (wall, room, furniture, door, window,
+#   background, wallFill, wallHatch, roomLabel, dim, annotation, font, lineWeight …)
+# theme from "#rrggbb" — deriva a paleta inteira de uma cor
+# style <tipo> { chave: valor } — por tipo de elemento (room, wall, door, window, furniture,
+#   stair, column, dim …)
+# Experimente trocar a linha `theme` abaixo por: theme blueprint | theme dark | theme mono
+#   | theme rendered | theme from "#1f6f5c"
+
+plan "Temas — mesma planta, outra roupa" {
+  units mm
+  north up
+  dims auto rooms
+  legend
+
+  theme presentation {
+    background: "#fbf8f1"
+    wall: "#2b2b2b"
+    roomLabel: "#1d3557"
+  }
+  style room { fill: "#f1ede4" }
+  style furniture { stroke: "#7a6a55", fill: "#fffdf8" }
+  style door { leaf: "#9c4a1a" }
+  style window { pane: "#cfe8f5" }
+  style dim { stroke: "#5f6b7a" }
+
+  room id=estar at (0,0) size 5000x4000 label "Estar" uses living floor timber
+  room id=cozinha right-of estar size 3000x4000 label "Cozinha" uses kitchen floor tile
+  room id=quarto below estar size 4000x3500 align left label "Quarto" uses bedroom floor carpeting
+  room id=banho right-of quarto size 2000x3500 label "Banho" uses bath floor tile
+  room id=hall right-of banho size 2000x3500 label "Hall" uses hall floor stone
+  walls from rooms exterior 200 partition 100 { open between cozinha and hall }
+  door on hall.bottom at center width 900 swing into hall
+  door between estar and quarto at 3300 from start width 800 swing into quarto
+  door between quarto and banho at 2600 from start width 700 swing into banho
+  door between estar and cozinha at 1000 from start width 900 swing into cozinha
+  window on estar.top width 2400
+  window on cozinha.right width 1200
+  window on quarto.left width 1500
+  furniture sofa in estar anchor bottom flush inset 600
+  furniture armchair in estar anchor left inset 400 rotate 90
+  furniture rug in estar centered size 2400x1600
+  furniture double_bed in quarto anchor left flush rotate 90
+  furniture wc against banho.bottom offset 600
+  furniture shower in banho anchor top flush
+  furniture counter against cozinha.top offset 1500 size 2400x600
+  furniture plant in hall anchor bottom-left flush
+  column at (4800,7300) size 200x200
+  stair at (6950,4150) size 1000x2400 dir up
+}

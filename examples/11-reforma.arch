@@ -1,0 +1,45 @@
+# 11 — Reforma: existente, a demolir e a construir
+#
+# status existing (padrão) | demolish | new — em paredes (e em walls from rooms)
+# Paredes a demolir são tracejadas e não medem área; paredes novas são cheias.
+# A legenda explica a convenção. Use describe/Dados para conferir comprimentos por status.
+
+plan "Reforma — integração sala e cozinha" {
+  units mm
+  north up
+  legend
+  dims auto overall
+
+  room id=sala at (0,0) size 5000x4500 label "Sala" uses living
+  room id=cozinha right-of sala size 3500x4500 label "Cozinha integrada" uses kitchen floor tile
+  room id=quarto below sala size 5000x3500 align left label "Quarto" uses bedroom
+  room id=escrit right-of quarto size 3500x2000 align top label "Home office (novo)" uses office
+  room id=banho below escrit size 3500x1500 align left label "Banho" uses bath floor tile
+
+  # anel externo existente
+  wall id=casca exterior thickness 200 { (0,0) (8500,0) (8500,8000) (0,8000) close }
+  # parede entre sala e cozinha: será demolida
+  wall id=demo1 partition thickness 150 status demolish { (5000,0) (5000,4500) }
+  # parede existente entre área social e íntima
+  wall id=existente partition thickness 150 { (0,4500) (8500,4500) }
+  wall id=q_banho partition thickness 150 { (5000,4500) (5000,8000) }
+  # paredes novas: drywall do home office
+  wall id=nova1 partition thickness 100 status new material insulation { (5000,6500) (8500,6500) }
+
+  door on casca at 1500 width 900 swing inward
+  door id=porta_escrit on nova1 at 2500 width 800 swing into escrit
+  door on existente at 2500 width 800 swing into quarto
+  door on q_banho at 2700 width 700 swing into banho
+  window on casca at 2500 width 2000
+  window on casca at 7000 width 1500
+  window on casca at 14000 width 1200
+  window on casca at 24000 width 1500
+
+  furniture counter against cozinha.top offset 1800 size 2800x600
+  furniture bar_counter at (5600,2500) size 1800x600 rotate 90
+  furniture sofa in sala anchor bottom flush inset 200
+  furniture double_bed in quarto anchor left flush rotate 90
+  furniture desk against escrit.right offset 1000
+  furniture wc against banho.bottom offset 600
+  furniture basin against banho.bottom offset 1600
+}

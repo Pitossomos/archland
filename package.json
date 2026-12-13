@@ -1,0 +1,11 @@
+{
+  "name": "archland",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Editor e visualizador web de plantas ArchLang (.arch)",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "start": "python3 -m http.server 8000"
+  }
+}

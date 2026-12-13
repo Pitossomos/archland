@@ -1,0 +1,75 @@
+# 06 — Pavimentos e circulação vertical
+#
+# level <n> ["nome"] [height <mm>] [slab <mm>] [clear <mm>] { … } — cada nível vira uma página
+# stair at (x,y) size LxC dir up|down [width <mm>]                 — escada reta
+# stair { flight at … size … ; landing at … size … [winders n] }   — escada em L/U com patamar
+# elevator at … size …   escalator at … size … dir up|down
+# void at … size … rail <lados> — vazio no piso (mezanino), com guarda-corpo
+# height <mm> [clear <mm>] e datum level <mm> — alturas e cota de referência
+
+plan "Sobrado — pavimentos e escadas" {
+  units mm
+  north up
+  height 2800 clear 2600
+  datum level 100
+
+  level 0 "Térreo" height 3000 slab 150 {
+    room id=sala at (0,0) size 6000x5000 label "Sala" uses living
+    room id=cozinha right-of sala size 4000x5000 label "Cozinha" uses kitchen floor tile
+    room id=hall below sala size 6000x3500 align left label "Hall" uses hall
+    room id=lav right-of hall size 1800x3500 label "Lavabo" uses wc floor tile
+    room id=elev_t right-of lav size 2200x3500 label "Elevador" uses circulation
+    walls from rooms exterior 200 partition 100 { open between sala and hall }
+    door on hall.bottom at 1200 from start width 1000 swing into hall
+    door between hall and lav at center width 700 swing into lav
+    door between sala and cozinha at 1000 from start width 900 swing into cozinha
+    window on sala.top width 2400
+    window on cozinha.top width 1500
+
+    # escada em L com patamar e degraus em leque (winders)
+    stair id=esc dir up width 1000 {
+      flight at (3000,5100) size 1000x2300
+      landing at (3000,7400) size 1000x1000 winders 3
+      flight at (4000,7400) size 1800x1000
+    }
+    elevator at (8100,5300) size 1800x1800
+    furniture sofa in sala anchor left flush rotate 90
+    furniture wc against lav.right offset 1200
+    furniture basin against lav.bottom offset 900
+  }
+
+  level 1 "Superior" height 2800 slab 150 {
+    room id=q1 at (0,0) size 4000x5000 label "Quarto 1" uses bedroom
+    room id=q2 right-of q1 size 3000x5000 label "Quarto 2" uses bedroom
+    room id=banho right-of q2 size 3000x5000 label "Banho" uses bath floor tile
+    room id=circ below q1 size 8000x3500 align left label "Mezanino" uses circulation
+    room id=elev_s right-of circ size 2000x3500 label "Elevador" uses circulation
+    walls from rooms exterior 200 partition 100
+    door between q1 and circ at 1000 from start width 800 swing into q1
+    door between q2 and circ at center width 800 swing into q2
+    door between banho and circ at center width 700 swing into banho
+    window on q1.top width 1500
+    window on q2.top width 1200
+    window on banho.right width 600 sill 1500
+
+    # vazio sobre o hall com guarda-corpo em três lados e a escada chegando (dir down)
+    void id=vazio at (300,5200) size 2400x2200 rail top left bottom
+    stair id=esc dir down width 1000 {
+      flight at (3000,5100) size 1000x2300
+      landing at (3000,7400) size 1000x1000 winders 3
+      flight at (4000,7400) size 1800x1000
+    }
+    elevator at (8100,5300) size 1800x1800
+    furniture double_bed in q1 anchor top flush
+    furniture bed in q2 anchor top-left flush
+  }
+
+  level 2 "Cobertura" height 2600 {
+    room id=terraco at (0,0) size 10000x5000 label "Terraço" uses terrace floor deck
+    room id=casa_maq below terraco size 2000x3500 align right label "Casa de máquinas" uses technical
+    walls from rooms exterior 150 partition 100
+    escalator at (500,700) size 1000x3500 dir up
+    elevator at (8100,5300) size 1800x1800
+    furniture chaise in terraco anchor top-right inset 500
+  }
+}

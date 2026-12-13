@@ -1,0 +1,18 @@
+# Biblioteca: banheiro padrão parametrizável (usado por 08-script.arch)
+# Componentes desenham no próprio referencial (origem no canto superior esquerdo);
+# `place … at (x,y) rotate … mirror …` posiciona cada instância.
+
+component banheiro(largura, profundidade) {
+  room id=b at (0,0) size (largura)x(profundidade) label "Banho" uses bath floor tile
+  wall exterior thickness 150 around [b]
+  door on b.bottom at 500 from start width 700 swing into b
+  furniture wc against b.top offset 450
+  furniture basin against b.right offset 600
+  furniture shower in b anchor top-right flush
+}
+
+component armario {
+  furniture wardrobe at (1200, 500) size 1600x600 label "Armário"
+}
+
+let padrao_largura = 1800

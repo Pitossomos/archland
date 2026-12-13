@@ -1,0 +1,49 @@
+# 00 — Introdução: comece pelos cômodos
+#
+# O jeito mais simples de escrever uma planta em ArchLang:
+#   1. declare os cômodos (room) — absolutos ou relativos uns aos outros;
+#   2. deixe `walls from rooms` gerar todas as paredes;
+#   3. hospede portas e janelas pelas bordas dos cômodos;
+#   4. mobilie com âncoras (anchor/flush) em vez de coordenadas.
+#
+# Unidades: milímetros. Origem no canto superior esquerdo, +y para BAIXO.
+
+plan "Introdução — Studio" {
+  units mm
+  grid 50
+  north up
+
+  # cômodos: o primeiro é absoluto, os demais relativos (right-of / below …)
+  room id=estar at (0,0) size 4500x4000 label "Estar / Cozinha" uses living kitchen
+  room id=circ right-of estar size 1500x4000 label "Circulação" uses hall
+  room id=quarto right-of circ size 3500x4000 label "Quarto" uses bedroom
+  room id=banho below quarto size 3500x2000 label "Banho" uses bath floor tile
+
+  # paredes derivadas: anel externo de 200 mm e divisórias de 100 mm;
+  # estar e circulação ficam integrados (sem parede)
+  walls from rooms exterior 200 partition 100 { open between estar and circ }
+
+  # portas e janelas hospedadas pelas bordas dos cômodos
+  door id=entrada on circ.bottom at center width 900 swing into circ
+  door between circ and quarto at 800 from start width 800 swing into quarto
+  door between quarto and banho at center width 700 swing into banho
+  window on estar.left width 1500
+  window on estar.top at 1200 from start width 1200
+  window on quarto.top width 1500
+  window on banho.right width 600 sill 1500
+
+  # mobiliário: por âncora, encostado numa borda, ou por coordenada
+  furniture kitchen_sink against estar.top offset 2200
+  furniture counter against estar.top offset 2900 size 600x600
+  furniture stove against estar.top offset 3500
+  furniture fridge against estar.top offset 4150
+  furniture dining_table at (1600,1300) size 1400x800
+  furniture sofa in estar anchor bottom-left flush inset 200
+  furniture double_bed in quarto anchor top flush
+  furniture nightstand at (6450,100)
+  furniture nightstand at (8600,100)
+  furniture wardrobe against quarto.bottom offset 1200 size 1800x600
+  furniture shower in banho anchor top-right flush
+  furniture wc against banho.bottom offset 1500
+  furniture basin against banho.bottom offset 2500
+}

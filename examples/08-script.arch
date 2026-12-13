@@ -1,0 +1,80 @@
+# 08 — Script: variáveis, funções, laços, condicionais, componentes e importação
+#
+# let x = expr | let f(a,b) = expr | for i in a..b { } (intervalo semiaberto)
+# if cond { } else if … { } else { } | if-expressão: if c { a } else { b }
+# while cond { } e reatribuição x = expr — obsoletos, mas aceitos (geram aviso)
+# set door(swing: out) — padrão das próximas portas | interpolação "Loja {i + 1}"
+# embutidas: min max abs sqrt floor ceil round len str | sufixos 3m 450cm 12ft 6in
+# arrays [a, b] e índice arr[i] | operadores + - * / % == != < > <= >= && ||
+# component nome(params) { } + place nome(args) as id at (x,y) [rotate 90|180|270] [mirror x|y]
+# chamada direta nome(args) insere o componente na origem | zone <id> "rótulo" { … }
+# import "arquivo": nomes | import "arquivo" as nome (o arquivo vira componente)
+
+import "lib/banheiro.arch": banheiro, armario, padrao_largura
+import "lib/ala.arch" as ala
+
+plan "Script — parametrização e reutilização" {
+  units mm
+  north up
+  schedule rooms
+
+  # --- variáveis com unidades e funções
+  let modulo = 1.2m
+  let pe_direito = 280cm
+  let vao(n) = n * modulo
+  let area(w, h) = round(w * h / 1000000 * 100) / 100
+  let nomes = ["Loja A", "Loja B", "Loja C", "Loja D"]
+  let fundo = vao(5)
+
+  # --- laço sobre intervalo + interpolação + if-expressão, agrupado numa zona
+  zone galeria "Galeria" {
+    for i in 0..len(nomes) {
+      let w = vao(if i == 0 { 4 } else { 3 })
+      let x0 = if i == 0 { 0 } else { vao(4) + (i - 1) * vao(3) }
+      room at (x0, 0) size (w)x(fundo) label "{nomes[i]}" uses retail
+      window at (x0 + w / 2, 0) width min(2400, vao(2))
+
+      # if / else if / else decide a abertura de cada loja para o mall
+      if i == 0 {
+        door double at (x0 + w / 2, fundo) width 1600 swing out
+      } else if i % 2 == 1 {
+        door glazed_sliding at (x0 + w / 2, fundo) width 2400
+      } else {
+        opening at (x0 + w / 2, fundo) width 2000
+      }
+    }
+  }
+  let largura_total = vao(4) + 3 * vao(3)
+  room id=mall at (0, fundo) size (largura_total)x(vao(2)) label "Mall — {area(largura_total, vao(2))} m²" uses circulation
+  walls from rooms exterior 200 partition 120
+  door double on mall.bottom at center width 1800 swing into mall
+
+  # --- while (obsoleto) com reatribuição: pilares a cada 3 módulos
+  let k = 0
+  while k <= 4 {
+    column at (k * vao(3) - 150, fundo + vao(2) + 400) size 300x300
+    k = k + 1
+  }
+
+  # --- set muda o padrão das próximas portas (vale dentro dos componentes abaixo)
+  set door(swing: out)
+
+  # --- componente local, place com rotação e espelho, chamada direta
+  component quiosque(lado) {
+    room id=k at (0,0) size (lado)x(lado) label "Quiosque" uses retail
+    wall exterior thickness 120 around [k]
+    opening on k.bottom at center width lado / 2
+  }
+  place quiosque(2400) as q1 at (0, 10000)
+  place quiosque(2400) as q2 at (6000, 10000) rotate 90
+  place banheiro(padrao_largura, 2200) as wc_m at (9000, 10000)
+  place banheiro(padrao_largura, 2200) as wc_f at (13000, 10000) mirror x
+  armario()
+
+  # --- módulo importado como componente sem parâmetros
+  place ala as residencial at (0, 14000)
+
+  # --- texto com funções embutidas
+  let diag = sqrt(3000 * 3000 + 4000 * 4000)
+  notes "Diagonal de teste: {str(diag)} mm (sqrt)" "Pé-direito: {pe_direito} mm; módulo: {modulo} mm; 12ft = {12ft} mm; 6in = {6in} mm" "max(3,7) = {max(3,7)}; abs(-4) = {abs(-4)}; floor(2.7) = {floor(2.7)}; ceil(2.1) = {ceil(2.1)}; len(nomes) = {len(nomes)}"
+}

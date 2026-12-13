@@ -1,0 +1,18 @@
+{
+  "examples": [
+    { "file": "00-introducao.arch", "title": "00 · Introdução — studio", "desc": "Cômodos relativos, walls from rooms, portas/janelas por borda e mobiliário por âncora." },
+    { "file": "01-paredes.arch", "title": "01 · Paredes", "desc": "Polilinhas, close, materiais de hachura, altura, status, arrimo e arcos." },
+    { "file": "02-comodos.arch", "title": "02 · Cômodos", "desc": "Absoluto, relativo (align/gap), polígono, arco, círculo, strip, pisos e paredes derivadas." },
+    { "file": "03-portas-janelas.arch", "title": "03 · Portas e janelas", "desc": "Todos os tipos, dobradiça, sentido, correr, peitoril, verga, vãos e set door." },
+    { "file": "04-mobiliario.arch", "title": "04 · Mobiliário", "desc": "Catálogo, âncoras, against, rotate, facing, mirror e itens não catalogados." },
+    { "file": "05-cotas-eixos.arch", "title": "05 · Cotas, eixos e restrições", "desc": "dims auto, dim faces/clear/text, raio, diâmetro, eixos estruturais e keep." },
+    { "file": "06-circulacao-vertical.arch", "title": "06 · Pavimentos e escadas", "desc": "level, escada reta e em L com leque, elevador, escada rolante, vazio e alturas." },
+    { "file": "07-implantacao.arch", "title": "07 · Implantação", "desc": "Lote, terreno, áreas externas, cercas, rotas, cobertura, cortes e norte girado." },
+    { "file": "08-script.arch", "title": "08 · Script e componentes", "desc": "let, funções, for, if, while, set, arrays, interpolação, componentes, place e import." },
+    { "file": "09-folha.arch", "title": "09 · Folha de desenho", "desc": "Papel, escala, carimbo, quadros de áreas e esquadrias, legenda, notas e textos em português." },
+    { "file": "10-temas.arch", "title": "10 · Temas e estilos", "desc": "theme (paletas, chaves, from) e style por tipo de elemento." },
+    { "file": "11-reforma.arch", "title": "11 · Reforma", "desc": "Paredes existentes, a demolir e novas." },
+    { "file": "casa-terrea.arch", "title": "Casa térrea — 3 quartos", "desc": "Exemplo integrador: lote 12 x 30 m, zonas, quadros, cobertura e área externa." }
+  ],
+  "libraries": ["lib/banheiro.arch", "lib/ala.arch"]
+}
