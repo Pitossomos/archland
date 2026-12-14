@@ -7,7 +7,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Arch, compilePlan, joinPath, lineIndex, importSpecs, buildWorld, topModule } from '../js/app/engine.js';
-import { roomsCsv, renderData } from '../js/app/panels.js';
+import { renderData } from '../js/app/panels.js';
+import {
+  dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, parseCsv, toCsvBr, zipStore, crc32, printDocument, svgPaperSize, playgroundUrl,
+} from '../js/app/exports.js';
+import { decodeShare } from '../js/app/storage.js';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const exDir = path.join(root, 'examples');
@@ -120,6 +126,104 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const csv = roomsCsv(results['casa-terrea.arch']).split('\n');
   ok(csv[0] === 'pavimento;id;ambiente;usos;zona;area_m2;area_util_m2', 'cabeçalho do CSV');
   ok(csv.some((l) => /^;suite;Suíte;bedroom;intima;12,96;12,01$/.test(l)), `linha da suíte no CSV: ${csv[1]}`);
+}
+
+{ // exportações: DXF de todos os exemplos
+  for (const [f, r] of Object.entries(results)) {
+    for (const p of r.pages) {
+      const dxf = dxfOf(p);
+      ok(dxf.startsWith('0\nSECTION\n2\nHEADER') && /\n0\nEOF\s*$/.test(dxf) && /\nENTITIES\n/.test(dxf) && /\nLAYER\n/.test(dxf), `DXF de ${f} (pav. ${p.level}) bem formado`);
+    }
+  }
+  const casa = results['casa-terrea.arch'];
+  const dxf = dxfOf(casa.pages[0]);
+  ok(/\nINSERT\n/.test(dxf) && /\nDIMENSION\n/.test(dxf), 'DXF traz blocos (INSERT) e cotas (DIMENSION)');
+}
+{ // linha do código por id, a partir da página (não da tela)
+  const src = read('casa-terrea.arch');
+  const r = results['casa-terrea.arch'];
+  const line = src.split('\n').findIndex((l) => /room id=suite\b/.test(l)) + 1;
+  ok(line > 0 && r.pages[0].lineOfId('suite') === line, `lineOfId('suite') = ${r.pages[0].lineOfId('suite')} (esperado ${line})`);
+  ok(r.pages[0].lineOfId('nao-existe') === 0, 'lineOfId de id inexistente = 0');
+  const r6 = results['06-circulacao-vertical.arch'];
+  const s6 = read('06-circulacao-vertical.arch').split('\n');
+  const l2 = r6.pages[2].lineOfId('elev');
+  ok(l2 > 0 && /elevator id=elev/.test(s6[l2 - 1]) && l2 !== r6.pages[0].lineOfId('elev'), 'mesmo id em pavimentos diferentes: linha de cada pavimento');
+}
+{ // TXT (ASCII)
+  const txt = asciiOf(results['casa-terrea.arch'].pages[0], { cols: 100 });
+  const lines = txt.replace(/\n$/, '').split('\n');
+  ok(lines.length > 10 && lines.every((l) => [...l].length <= 100) && /[─│┌┐└┘]/.test(txt), `TXT com até 100 colunas: ${lines.length} linhas`);
+}
+{ // Plan JSON: volta para .arch e compila sem erros
+  for (const f of ['casa-terrea.arch', '02-comodos.arch', '06-circulacao-vertical.arch']) {
+    const r = results[f];
+    for (let i = 0; i < r.pages.length; i++) {
+      const pj = planJsonOf(r, i);
+      const back = Arch.planJsonToArch(JSON.parse(JSON.stringify(pj.doc)));
+      const c = back.source ? Arch.compile(back.source) : { errors: [1] };
+      ok(back.source && c.errors.length === 0, `Plan JSON de ${f} (página ${i}) volta a .arch e compila`);
+      if (r.pages.length > 1) ok(pj.level === r.pages[i].level, `Plan JSON do pavimento ${r.pages[i].level}`);
+    }
+  }
+  let msg = '';
+  try { planJsonOf(results['08-script.arch']); } catch (e) { msg = e.message; }
+  ok(/E_JSON_DERIVED_IN_INSTANCE/.test(msg), 'Plan JSON recusado explica o motivo');
+}
+{ // CSVs em pt-BR
+  ok(toCsvBr([['a', 1.5, '3.1', 'x;y']]) === 'a;1,5;3.1;"x;y"', 'toCsvBr: vírgula decimal só em números');
+  ok(toCsvBr([['=HYPERLINK("x")', '- Depósito', '@a', -300]]) === `"'=HYPERLINK(""x"")";'- Depósito;'@a;-300`, 'toCsvBr: texto com cara de fórmula não executa');
+  ok(JSON.stringify(parseCsv('a,"b,""c""",1\n2,3,\n')) === '[["a","b,\\"c\\"","1"],["2","3",""]]', 'parseCsv (aspas, vazio final)');
+  const tk = takeoffCsvBr(results['casa-terrea.arch'].model).split('\n');
+  ok(tk[0] === 'level;section;item;width_mm;field;value' && tk.some((l) => /^;walls;exterior;;length_centreline_mm;38000$/.test(l)), `quantitativos: ${tk.slice(0, 2)}`);
+  const tk6 = takeoffCsvBr(results['06-circulacao-vertical.arch'].model);
+  ok(/^2;/m.test(tk6) && /,\d/.test(tk6), 'quantitativos por pavimento, com vírgula decimal');
+  const op = openingsCsv(results['casa-terrea.arch']).split('\n');
+  ok(op[0].startsWith('pavimento;tipo;id;modelo') && op.some((l) => /;porta;/.test(l)) && op.some((l) => /;janela;/.test(l)), 'quadro de esquadrias');
+  const op6 = openingsCsv(results['06-circulacao-vertical.arch']);
+  ok(/^1;porta;/m.test(op6), 'esquadrias por pavimento');
+}
+{ // ZIP (store): CRC e estrutura; confere com `unzip -t` quando disponível
+  ok(crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'crc32 padrão');
+  const zip = zipStore([{ name: 'a-pav0.dxf', data: 'olá' }, { name: 'b.txt', data: new Uint8Array([1, 2, 3]) }]);
+  const dv = new DataView(zip.buffer);
+  ok(dv.getUint32(0, true) === 0x04034b50 && dv.getUint32(zip.length - 22, true) === 0x06054b50 && dv.getUint16(zip.length - 12, true) === 2, 'zip: cabeçalhos e 2 entradas');
+  const tmp = path.join(os.tmpdir(), `archland-test-${process.pid}.zip`);
+  fs.writeFileSync(tmp, zip);
+  const u = spawnSync('unzip', ['-t', tmp], { encoding: 'utf8' });
+  if (!u.error) ok(u.status === 0 && /No errors/.test(u.stdout), `unzip -t: ${u.stdout}`);
+  fs.rmSync(tmp, { force: true });
+}
+{ // impressão (PDF): folha e escala declaradas
+  const folha = results['09-folha.arch'].pages[0].svg;
+  ok(JSON.stringify(svgPaperSize(folha)) === '{"w":420,"h":297}', 'folha A3 paisagem lida do SVG');
+  const html = printDocument(results['09-folha.arch'].pages, 'Teste');
+  ok(/@page \{ size: 420mm 297mm; margin: 0; \}/.test(html) && /width:420mm;height:297mm/.test(html), 'impressão na folha A3 sem margens');
+  ok(/size: A4/.test(printDocument(results['06-circulacao-vertical.arch'].pages)), 'sem paper: A4');
+  ok((printDocument(results['06-circulacao-vertical.arch'].pages).match(/class="pg"/g) || []).length === 3, 'uma folha por pavimento');
+}
+{ // vista axonométrica e sobreposição de circulação
+  const src = read('02-comodos.arch');
+  const iso = await compilePlan(src, { fetchModule, view: 'iso' });
+  ok(iso.ok && iso.view && iso.view.name === 'iso' && /<svg/.test(iso.view.svg) && iso.pages.length === 1, 'vista isométrica além da planta');
+  const sob = await compilePlan(read('06-circulacao-vertical.arch'), { fetchModule, view: 'axon' });
+  ok(sob.view && sob.pages.length === 3, 'axonométrica: um desenho do edifício, plantas mantidas');
+  const circ = await compilePlan(src, { fetchModule, overlays: ['circulation'] });
+  const plain = results['02-comodos.arch'].pages[0];
+  ok(circ.ok && circ.pages[0].displaySvg.length > plain.svg.length, 'sobreposição de circulação desenhada na tela');
+  ok(circ.pages[0].svg === plain.svg && dxfOf(circ.pages[0]) === dxfOf(plain), 'sobreposição fora do SVG, DXF e TXT exportados');
+  ok(circ.optsKey === 'plan|circulation' && plain.displaySvg === plain.svg, 'opções de desenho registradas');
+  ok(results['02-comodos.arch'].view === null, 'sem vista pedida, nenhuma compilação extra');
+}
+{ // link do playground: mesmo formato #z= que o site lê
+  const zlib = await import('node:zlib');
+  const code = 'plan "Ação" {\n  room at (0,0) size 3000x3000\n}\n';
+  const z = Buffer.from(zlib.deflateRawSync(Buffer.from(code))).toString('base64url');
+  ok(playgroundUrl(z) === `https://playground.archlang.uk/#z=${z}&edit`, 'URL do playground');
+  ok(await decodeShare(`#z=${z}&edit`) === code, 'link do playground abre no site');
+  let err = '';
+  try { await decodeShare('#z=AAAA'); } catch (e) { err = e.message; }
+  ok(err === 'link corrompido', `link inválido recusado: ${err}`);
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

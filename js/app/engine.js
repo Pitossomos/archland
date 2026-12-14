@@ -129,14 +129,41 @@ export function instanceResolver(ast) {
   };
 }
 
+/**
+ * Linha do código de um elemento pelo id (`data-arch-id`), lida das anotações do SVG da página.
+ * Independe do que está na tela (vista 3D, desenho mantido com erros). Índice montado na 1ª consulta.
+ */
+function lineOfIdIn(svg, at, instanceLine) {
+  let index = null;
+  return (id) => {
+    if (!id) return 0;
+    if (!index) {
+      index = new Map();
+      for (const m of String(svg).matchAll(/<[^>]*\bdata-span="(\d+):\d+"[^>]*>/g)) {
+        const idm = m[0].match(/\bdata-arch-id="([^"]*)"/);
+        if (!idm || index.has(idm[1])) continue;
+        index.set(idm[1], instanceLine(idm[1]) || at(+m[1]).line);
+      }
+    }
+    return index.get(id) || 0;
+  };
+}
+
 // ---------------------------------------------------------------- compilação
+
+/** Vistas axonométricas do compilador oficial (ilustrativas). */
+export const VIEWS = ['iso', 'axon'];
 
 /**
  * Compila um arquivo com o compilador oficial e reúne o que a interface usa.
  * @param {string} src
- * @param {{ fetchModule?: (p: string) => Promise<string|null> }} [opts]
+ * @param {{
+ *   fetchModule?: (p: string) => Promise<string|null>,
+ *   view?: 'plan'|'iso'|'axon',     // vista extra (axonométrica), além da planta
+ *   overlays?: Array<'circulation'>, // sobreposições desenhadas sobre a planta
+ * }} [opts]
  */
-export async function compilePlan(src, { fetchModule = async () => null } = {}) {
+export async function compilePlan(src, { fetchModule = async () => null, view = 'plan', overlays = [] } = {}) {
   const t0 = (globalThis.performance || Date).now();
   const { files, parents, world } = await buildWorld(src, fetchModule);
   // onError: 'svg' devolve um cartão de erro desenhado quando a planta não compila
@@ -184,9 +211,37 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
   });
 
   const levels = model && Array.isArray(model.levels) ? model.levels : null;
-  const pages = !ok ? []
-    : res.pages ? res.pages.map((p) => ({ level: p.level, name: p.name || '', svg: p.svg }))
-      : res.svg ? [{ level: null, name: '', svg: res.svg }] : [];
+  // cada página leva a Scene oficial, usada pelas exportações (DXF, TXT); `svg` e `scene` ficam
+  // sempre sem sobreposições, que são só de tela (`displaySvg`)
+  const raw = !ok ? [] : res.pages ? res.pages : res.svg ? [{ level: null, name: '', svg: res.svg, scene: res.scene }] : [];
+  let overlaid = null;
+  if (ok && overlays.length) {
+    try {
+      const o = Arch.compile(src, { annotate: true, world, overlays });
+      if (!o.errors.length) overlaid = o.pages ? o.pages.map((p) => p.svg) : [o.svg];
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  const pages = raw.map((p, i) => ({
+    level: p.level ?? null,
+    name: p.name || '',
+    svg: p.svg,
+    displaySvg: (overlaid && overlaid[i]) || p.svg,
+    scene: p.scene,
+    lineOfId: lineOfIdIn(p.svg, at, instanceLine),
+  }));
+
+  // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
+  let viewDrawing = null;
+  if (ok && VIEWS.includes(view)) {
+    try {
+      const v = Arch.compile(src, { world, view });
+      if (!v.errors.length && v.svg) viewDrawing = { name: view, svg: v.svg, scene: v.scene };
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
   return {
     ok,
@@ -199,6 +254,10 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
     ast: res.ast || null,
     diagnostics,
     files,
+    view: viewDrawing,
+    optsKey: `${view}|${overlays.join(',')}`, // opções de desenho com que foi compilado
+    src,
+    world,
     lineOf: (offset) => at(offset).line,
     instanceLine,
     ms: (globalThis.performance || Date).now() - t0,

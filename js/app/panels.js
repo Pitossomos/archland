@@ -199,19 +199,6 @@ export function renderData(el, result, { page = 0, lineOfId = () => 0 } = {}) {
   el.innerHTML = h;
 }
 
-/** Quadro de áreas em CSV (separador ";" e vírgula decimal, para planilhas em pt-BR). */
-export function roomsCsv(result) {
-  const m = result.model;
-  const rows = [['pavimento', 'id', 'ambiente', 'usos', 'zona', 'area_m2', 'area_util_m2']];
-  const zoneOf = new Map((m.schedule || []).map((s) => [s.id, s.zone]));
-  const lv = result.levels || [{ level: '', rooms: m.rooms || [] }];
-  for (const l of lv) for (const r of l.rooms || []) rows.push([l.level ?? '', r.id, r.label || r.id, (r.uses || []).join(' '), zoneOf.get(r.id) || '', r.area_m2, r.net_area_m2]);
-  return rows.map((r) => r.map((c) => {
-    const s = typeof c === 'number' ? String(c).replace('.', ',') : String(c ?? '');
-    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(';')).join('\n');
-}
-
 const SEV_PT = { error: 'erro', warning: 'aviso' };
 export function renderDiagnostics(el, diags) {
   if (!diags.length) {

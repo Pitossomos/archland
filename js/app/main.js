@@ -1,9 +1,12 @@
 // Archland — aplicação: liga editor, compilador, visualizador, painéis e área de trabalho.
-import { Arch, compilePlan, loadCompilerVersion, COMPILER } from './engine.js';
+import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs } from './engine.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
 import { Workspace, encodeShare, decodeShare } from './storage.js';
-import { renderData, renderDiagnostics, roomsCsv, fmt } from './panels.js';
+import { renderData, renderDiagnostics, fmt } from './panels.js';
+import {
+  ExportError, dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, zipStore, printDocument, levelSuffix, playgroundUrl,
+} from './exports.js';
 import { renderHelp } from './help.js';
 import { MODULES } from '../modules/registry.js';
 
@@ -18,7 +21,11 @@ const state = {
   compileSeq: 0,
   lastGood: null,     // último resultado sem erros do arquivo aberto (desenho mantido enquanto há erros)
   remoteCache: new Map(),
+  view: pref('archland.view', 'plan'),            // 'plan' | 'iso' | 'axon'
+  overlay: pref('archland.overlay', '') === '1',  // sobreposição de circulação na planta
 };
+function pref(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (e) { return dflt; } }
+function setPref(key, v) { try { localStorage.setItem(key, v); } catch (e) { /* ignora */ } }
 
 const TEMPLATE = `# Nova planta — ArchLang
 # Medidas em mm. Origem no canto superior esquerdo; +y para baixo.
@@ -192,14 +199,29 @@ async function fetchModule(p) {
   try { return await fetchText('examples/' + p); } catch (e) { return null; }
 }
 
+/** Opções de desenho atuais: vista e, só na planta, a sobreposição de circulação. */
+const drawOpts = () => ({
+  fetchModule,
+  view: state.view,
+  overlays: state.view === 'plan' && state.overlay ? ['circulation'] : [],
+});
+
 async function runCompile({ fit = false } = {}) {
   const seq = ++state.compileSeq;
+  let redrawKept = false;
   const src = editor.value;
   const status = $('statusbar');
   let result;
   try {
-    result = await compilePlan(src, { fetchModule });
+    result = await compilePlan(src, drawOpts());
     if (seq !== state.compileSeq) return;
+    // com erro, o desenho mantido precisa seguir a vista e a sobreposição escolhidas agora
+    if (!result.ok && state.lastGood && state.lastGood.optsKey !== result.optsKey) {
+      const again = await compilePlan(state.lastGood.src, drawOpts());
+      if (seq !== state.compileSeq) return;
+      if (again.ok) { state.lastGood = again; redrawKept = true; }
+      else state.lastGood.optsKey = result.optsKey; // módulo importado mudou: mantém o desenho, sem tentar de novo
+    }
   } catch (e) {
     console.error(e);
     status.className = 'statusbar err';
@@ -225,7 +247,7 @@ async function runCompile({ fit = false } = {}) {
   // desenho (com erro, mantém o último desenho válido, marcado como desatualizado)
   if (result.ok) state.lastGood = result;
   renderLevels();
-  if (result.ok) showPage({ keepView: !fit });
+  if (result.ok || redrawKept) showPage({ keepView: !fit && !redrawKept });
   else if (!state.lastGood) viewer.show(result.errorSvg || null);
   viewer.setStale(!result.ok && !!state.lastGood);
 
@@ -247,19 +269,27 @@ async function runCompile({ fit = false } = {}) {
   if (activeTab() === 'modules') renderModules();
 }
 
-/** Mostra a página (pavimento) atual no visualizador, com clique-para-código. */
+/** Mostra a página (pavimento) atual, ou a vista axonométrica, no visualizador. */
 function showPage({ keepView = true } = {}) {
   const r = state.result && state.result.ok ? state.result : state.lastGood;
-  const page = r && r.pages[state.page];
+  if (!r) return;
+  const in3d = state.view !== 'plan';
+  if (in3d && r.view) {
+    viewer.show(r.view.svg, { keepView }); // desenho ilustrativo: sem posições no código
+    $('view-note').textContent = 'vista ilustrativa: só paredes explícitas (wall) são extrudadas';
+    return;
+  }
+  $('view-note').textContent = in3d ? 'vista 3D indisponível para esta planta' : '';
+  const page = r.pages[state.page];
   if (!page) return;
-  viewer.show(page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
+  viewer.show(page.displaySvg || page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
 }
 
-/** Linha do código de um elemento pelo id, lida das anotações do desenho exibido. */
+/** Linha do código de um elemento pelo id (anotações da página do pavimento, não do que está na tela). */
 function lineOfId(id) {
-  if (!id) return 0;
-  const n = $('stage').querySelector(`[data-id="${CSS.escape(id)}"]`);
-  return n ? +n.getAttribute('data-line') || 0 : 0;
+  const r = state.result;
+  const page = r && r.ok && r.pages[state.page];
+  return page ? page.lineOfId(id) : 0;
 }
 const renderDataTab = () => renderData($('panel-data'), state.result, { page: state.page, lineOfId });
 
@@ -267,7 +297,10 @@ function renderLevels() {
   const box = $('levels');
   const shown = state.result && state.result.ok ? state.result : state.lastGood;
   const pages = shown ? shown.pages : [];
+  for (const b of document.querySelectorAll('[data-multi]')) b.hidden = pages.length <= 1;
   if (pages.length <= 1) { box.innerHTML = ''; return; }
+  // na vista 3D (edifício inteiro) os botões continuam: escolhem o pavimento de Dados e exportações
+  box.title = state.view === 'plan' ? '' : 'Pavimento usado na aba Dados e nas exportações DXF, TXT e Plan JSON';
   box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}">${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
   for (const b of box.querySelectorAll('button')) {
     b.onclick = () => {
@@ -280,6 +313,22 @@ function renderLevels() {
 }
 
 $('btn-compile').onclick = () => runCompile();
+
+// vista (planta / isométrica / axonométrica) e sobreposição de circulação
+$('view-mode').value = state.view;
+$('overlay-circ').checked = state.overlay;
+$('overlay-wrap').hidden = state.view !== 'plan';
+$('view-mode').addEventListener('change', (e) => {
+  state.view = e.target.value;
+  setPref('archland.view', state.view);
+  $('overlay-wrap').hidden = state.view !== 'plan';
+  runCompile({ fit: true });
+});
+$('overlay-circ').addEventListener('change', (e) => {
+  state.overlay = e.target.checked;
+  setPref('archland.overlay', state.overlay ? '1' : '');
+  runCompile();
+});
 
 // ---------------------------------------------------------------- abas
 function activeTab() { const t = document.querySelector('.tab.active'); return t ? t.dataset.tab : 'plan'; }
@@ -401,17 +450,69 @@ $('btn-share').onclick = async () => {
 for (const b of document.querySelectorAll('[data-export]')) {
   b.addEventListener('click', () => exportAs(b.dataset.export));
 }
+const csvBlob = (text) => '\ufeff' + text; // BOM: acentos corretos no Excel
+const needModel = (r) => { if (!r.model) throw new ExportError('O compilador não conseguiu descrever a planta (veja a aba Dados).'); return r; };
+
 async function exportAs(kind) {
   const r = state.result;
   if (!r || !r.ok || !r.pages.length) { toast('Corrija os erros antes de exportar.'); return; }
-  if ((kind === 'json' || kind === 'csv') && !r.model) { toast('O compilador não conseguiu descrever a planta (veja a aba Dados).'); return; }
-  const page = r.pages[state.page];
-  const suffix = r.pages.length > 1 ? `-pav${page.level}` : '';
-  if (kind === 'svg') download(`${baseName()}${suffix}.svg`, page.svg, 'image/svg+xml');
-  else if (kind === 'json') download(`${baseName()}.json`, JSON.stringify(r.model, null, 2), 'application/json');
-  else if (kind === 'csv') download(`${baseName()}-comodos.csv`, '\ufeff' + roomsCsv(r), 'text/csv;charset=utf-8');
-  else if (kind === 'png') {
-    const svgEl = new DOMParser().parseFromString(page.svg, 'image/svg+xml').documentElement;
+  const page = r.pages[state.page] || r.pages[0];
+  const name = baseName();
+  const sfx = levelSuffix(r.pages.length > 1 ? page : null);
+  const view = state.view !== 'plan' && r.view ? r.view : null; // SVG/PNG/PDF seguem a vista exibida
+  try {
+    switch (kind) {
+      case 'svg':
+        if (view) download(`${name}-${view.name}.svg`, view.svg, 'image/svg+xml');
+        else download(`${name}${sfx}.svg`, page.svg, 'image/svg+xml');
+        break;
+      case 'png':
+        await pngOf(view ? view.svg : page.svg, view ? `${name}-${view.name}.png` : `${name}${sfx}.png`);
+        break;
+      case 'pdf':
+        printPages(view ? [view] : r.pages, r.title || name);
+        break;
+      case 'dxf':
+        download(`${name}${sfx}.dxf`, dxfOf(page), 'application/dxf');
+        break;
+      case 'dxf-all':
+        download(`${name}-dxf.zip`, new Blob([zipStore(r.pages.map((p) => ({ name: `${name}${levelSuffix(p)}.dxf`, data: dxfOf(p) })))], { type: 'application/zip' }));
+        break;
+      case 'txt':
+        download(`${name}${sfx}.txt`, asciiOf(page), 'text/plain;charset=utf-8');
+        break;
+      case 'plan-json': {
+        const pj = planJsonOf(r, state.page);
+        download(`${name}${levelSuffix(pj.level != null ? pj : null)}.plan.json`, JSON.stringify(pj.doc, null, 2) + '\n', 'application/json');
+        const lost = pj.dropped.length + pj.droppedKeeps;
+        if (lost) toast(`Plan JSON gerado. ${lost} cláusula(s) sem campo no formato (ex.: keep) ficaram de fora.`, 5000);
+        break;
+      }
+      case 'json':
+        download(`${name}.describe.json`, JSON.stringify(needModel(r).model, null, 2) + '\n', 'application/json');
+        break;
+      case 'csv':
+        download(`${name}-quadro-de-areas.csv`, csvBlob(roomsCsv(needModel(r))), 'text/csv;charset=utf-8');
+        break;
+      case 'openings-csv':
+        download(`${name}-esquadrias.csv`, csvBlob(openingsCsv(needModel(r))), 'text/csv;charset=utf-8');
+        break;
+      case 'takeoff-csv':
+        download(`${name}-quantitativos.csv`, csvBlob(takeoffCsvBr(needModel(r).model)), 'text/csv;charset=utf-8');
+        break;
+      default:
+        break;
+    }
+  } catch (e) {
+    if (!(e instanceof ExportError)) console.error(e);
+    toast(e instanceof ExportError ? e.message : `Falha na exportação: ${e.message || e}`, 6000);
+  }
+}
+
+/** PNG a 3200 px de largura, fundo branco. */
+function pngOf(svgText, fileName) {
+  return new Promise((resolve) => {
+    const svgEl = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
     const vb = svgEl.getAttribute('viewBox').split(/\s+/).map(Number);
     const W = 3200, H = Math.round((W * vb[3]) / vb[2]);
     svgEl.setAttribute('width', W);
@@ -426,12 +527,38 @@ async function exportAs(kind) {
       g.fillRect(0, 0, W, H);
       g.drawImage(img, 0, 0, W, H);
       URL.revokeObjectURL(url);
-      c.toBlob((blob) => download(`${baseName()}${suffix}.png`, blob), 'image/png');
+      c.toBlob((blob) => { download(fileName, blob); resolve(); }, 'image/png');
     };
-    img.onerror = () => toast('Falha ao gerar PNG.');
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Falha ao gerar PNG.'); resolve(); };
     img.src = url;
-  }
+  });
 }
+
+/** Imprime as páginas num iframe oculto, na folha e escala declaradas: “Salvar como PDF”. */
+function printPages(pages, title) {
+  const old = $('print-frame');
+  if (old) old.remove();
+  const f = document.createElement('iframe');
+  f.id = 'print-frame';
+  f.setAttribute('aria-hidden', 'true');
+  f.tabIndex = -1;
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  f.onload = () => {
+    f.contentWindow.focus();
+    f.contentWindow.print();
+  };
+  f.srcdoc = printDocument(pages, title);
+  document.body.appendChild(f);
+  toast('Na impressão, escolha “Salvar como PDF”, escala 100% e sem margens.', 6000);
+}
+
+$('btn-playground').onclick = async () => {
+  const frag = await encodeShare(editor.value);
+  if (!frag.startsWith('z=')) { toast('Este navegador não comprime o código: copie-o e cole no playground.', 5000); return; }
+  const imports = importSpecs(editor.value).length;
+  window.open(playgroundUrl(frag.slice(2)), '_blank', 'noopener');
+  if (imports) toast('O playground recebe só este arquivo: os módulos importados (import) não vão junto.', 6000);
+};
 
 // ---------------------------------------------------------------- divisor redimensionável
 (function splitter() {
@@ -487,7 +614,7 @@ async function init() {
         return;
       }
     } catch (e) {
-      toast('Link compartilhado inválido.', 4000);
+      toast(`Link compartilhado inválido: ${e.message || e}.`, 5000);
     }
   }
   const cur = ws.current;

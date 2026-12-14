@@ -81,6 +81,8 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 }
 .menu-list.right { left: auto; right: 0; }
 .menu-list button { border: 0; text-align: left; border-radius: 4px; }
+.menu-list .menu-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 4px 10px 2px; }
+#view-mode { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; }
 .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
 /* área de trabalho */

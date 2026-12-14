@@ -51,6 +51,9 @@ export function renderHelp(el, compiler = {}) {
 <code>@chanmeng666/archlang</code>${ver} (licença MIT), incluído no site: tudo roda no seu navegador, sem servidor.</p>
 <p><strong>Atalhos:</strong> <code>Ctrl+Enter</code> compila · <code>Ctrl+S</code> salva no navegador · <code>Ctrl+/</code> comenta · <code>Tab</code>/<code>Shift+Tab</code> indenta.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
+<p><strong>Vistas e exportações:</strong> acima do desenho, escolha Planta, Isométrica ou Axonométrica e ligue a sobreposição de circulação.
+Em <em>Exportar</em>: SVG, PNG, PDF (impressão na folha e escala do <code>paper</code>/<code>scale</code>), DXF para CAD, TXT, quadros de áreas e de esquadrias,
+quantitativos (CSV em pt-BR), Plan JSON e o modelo completo. <em>⋯ → Abrir no playground oficial</em> leva o arquivo atual ao playground.</p>
 <p>Os exemplos do menu cobrem os recursos da linguagem; ao editar um exemplo, a cópia fica salva neste navegador (use <em>⋯ → Restaurar exemplo original</em> para voltar).
 Referência completa: <a href="https://archlang.uk" target="_blank" rel="noopener">documentação oficial</a>.</p>`;
   h += '<h2>Referência rápida</h2><div class="table-wrap"><table class="data"><thead><tr><th>Grupo</th><th>Sintaxe</th><th>Notas</th></tr></thead><tbody>';
