@@ -1,5 +1,5 @@
 // Archland — aplicação: liga editor, compilador, visualizador, painéis e área de trabalho.
-import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs } from './engine.js';
+import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs, buildWorld } from './engine.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
 import { Workspace, encodeShare, decodeShare } from './storage.js';
@@ -9,6 +9,7 @@ import {
 } from './exports.js';
 import { renderHelp } from './help.js';
 import { VerifyPanel } from './verify.js';
+import { EditorAssist, applyEdits, repairSource, finishSource, changesHtml } from './assist.js';
 import { MODULES } from '../modules/registry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,6 +95,8 @@ const editor = new Editor({
   onSave: () => { persist.cancel(); saveNow(); toast('Salvo neste navegador.'); },
   onRun: () => runCompile(),
 });
+// autocompletar, documentação, assinatura, definição, renomear, correções e formatador (compilador oficial)
+const assist = new EditorAssist(editor, { toast, world: () => (state.result ? state.result.world : null) });
 
 const viewer = new Viewer({
   viewer: $('viewer'),
@@ -347,12 +350,32 @@ for (const tab of document.querySelectorAll('.tab')) {
 // cliques em linhas de tabelas e diagnósticos levam ao código
 for (const id of ['panel-data', 'panel-diag', 'panel-verify']) {
   $(id).addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
     const row = e.target.closest('[data-line]');
     if (!row) return;
     const line = +row.dataset.line;
     if (line > 0) editor.goTo(line, +(row.dataset.col || 1));
   });
 }
+
+// correções do compilador listadas nos diagnósticos
+$('panel-diag').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fix]');
+  if (!b || !state.result) return;
+  const [i, j] = b.dataset.fix.split(':').map(Number);
+  const f = state.result.diagnostics[i] && state.result.diagnostics[i].fixes[j];
+  if (!f) return;
+  if (state.result.src !== editor.value) {
+    toast('O código mudou desde a última compilação: correções atualizadas, confira e clique de novo.');
+    runCompile();
+    return;
+  }
+  try {
+    assist.applyText(applyEdits(editor.value, f.edits), `Correção aplicada: ${f.title}`);
+  } catch (err) {
+    toast('Não foi possível aplicar a correção: ' + (err.message || err));
+  }
+});
 
 // ---------------------------------------------------------------- verificação
 const verify = new VerifyPanel({
@@ -459,7 +482,45 @@ $('btn-delete').onclick = async () => {
   ws.remove(n);
   await openKey('ex:' + state.examples[0].file);
 };
-$('btn-format').onclick = () => editor.normalizeIndent();
+$('btn-format').onclick = () => assist.format();
+$('btn-repair').onclick = () => codeTool('repair');
+$('btn-finish-furnish').onclick = () => codeTool('furnish');
+$('btn-finish-sheet').onclick = () => codeTool('sheet');
+
+const TOOL_INFO = {
+  repair: ['Reparar mobiliário (repair)', 'Move móveis e louças que se sobrepõem ou bloqueiam portas. O que não dá para mover sem criar outro problema fica listado como não resolvido. Vale só para o arquivo principal, sem <code>import</code>.'],
+  furnish: ['Completar mobiliário (finish)', 'Coloca o mobiliário mínimo de cada uso (<code>uses</code>) nos cômodos vazios; cômodos que já têm móveis ficam como estão.'],
+  sheet: ['Completar folha (finish)', 'Acrescenta o que falta à folha: papel e escala (a menor folha padrão em que o desenho cabe), cotas automáticas, quadro de áreas, legenda e carimbo.'],
+};
+/** repair/finish do compilador: mostra o que muda e aplica só com confirmação (Ctrl+Z desfaz). */
+async function codeTool(kind) {
+  const src = editor.value;
+  let res;
+  try {
+    if (kind === 'repair') res = repairSource(src);
+    else {
+      const world = state.result && state.result.src === src ? state.result.world : (await buildWorld(src, fetchModule)).world;
+      res = finishSource(src, { only: kind, world });
+    }
+  } catch (e) {
+    console.error(e);
+    toast('Falha do compilador: ' + (e.message || e));
+    return;
+  }
+  const [title, intro] = TOOL_INFO[kind];
+  const dlg = $('assist-dialog');
+  $('assist-dialog-title').textContent = title;
+  $('assist-dialog-body').innerHTML = `<p class="muted">${intro}</p>${changesHtml(res)}`;
+  const can = res.changed && typeof res.source === 'string' && res.source !== src;
+  $('assist-dialog-ok').hidden = !can;
+  dlg.returnValue = '';
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'ok' || !can) return;
+    if (editor.value !== src) { toast('O código mudou com o diálogo aberto: nada foi aplicado.'); return; }
+    assist.applyText(res.source, `${title}: ${(res.changes || []).length} mudança(s) aplicada(s). Ctrl+Z desfaz.`);
+  };
+  dlg.showModal();
+}
 
 $('btn-share').onclick = async () => {
   const frag = await encodeShare(editor.value);

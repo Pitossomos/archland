@@ -312,3 +312,31 @@ details.json pre { background: var(--code-bg); border: 1px solid var(--line); bo
 .verify details.inline { display: inline-block; font-size: 12px; }
 .verify details.inline[open] { display: block; width: 100%; }
 .verify tr[data-line] { cursor: pointer; }
+
+/* assistência de edição */
+.assist-pop, .assist-doc, .assist-tip, .assist-sig {
+  position: absolute; z-index: 20; background: #fff; border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14); font-size: 12.5px;
+}
+.assist-pop { min-width: 220px; max-width: 420px; max-height: 240px; overflow: auto; padding: 3px 0; font-family: var(--mono); }
+.assist-pop .opt { display: flex; gap: 12px; align-items: baseline; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+.assist-pop .opt.sel { background: rgba(47, 111, 176, 0.14); }
+.assist-pop .opt .lbl { overflow: hidden; text-overflow: ellipsis; }
+.assist-pop .opt .kind { margin-left: auto; color: var(--muted); font: 11px system-ui, sans-serif; }
+.assist-doc, .assist-tip { width: 340px; max-width: 70%; max-height: 260px; overflow: auto; padding: 8px 10px; line-height: 1.45; }
+.assist-tip { width: auto; max-width: min(560px, 90%); }
+.assist-doc p, .assist-tip p { margin: 0 0 6px; }
+.assist-doc ul, .assist-tip ul { margin: 0 0 6px; padding-left: 18px; }
+.assist-doc pre, .assist-tip pre { margin: 0 0 6px; padding: 6px 8px; background: var(--code-bg); border-radius: 4px; white-space: pre-wrap; font: 12px/1.4 var(--mono); }
+.assist-doc code, .assist-tip code { font-family: var(--mono); }
+.assist-sig { padding: 3px 8px; font-family: var(--mono); white-space: nowrap; }
+.assist-sig strong { color: var(--accent); }
+.diag-list button[data-fix] { margin-top: 4px; }
+details.explain pre { white-space: pre-wrap; font: 12px/1.4 var(--mono); background: var(--code-bg); padding: 6px 8px; border-radius: 4px; }
+.assist-dialog { border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; width: min(680px, 92vw); max-height: 82vh; }
+.assist-dialog::backdrop { background: rgba(0, 0, 0, 0.28); }
+.assist-dialog h3 { margin: 0 0 8px; }
+.assist-dialog-body { max-height: 58vh; overflow: auto; }
+.assist-dialog-body ul.changes { padding-left: 18px; }
+.assist-dialog-body ul.changes li { margin-bottom: 4px; }
+.assist-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
