@@ -1,4 +1,5 @@
 // Área de trabalho local (localStorage): arquivos do usuário e cópias editadas dos exemplos.
+import { decodePlanHashWeb } from '../../vendor/archlang/share.js';
 
 const KEY = 'archland.workspace.v1';
 
@@ -42,7 +43,7 @@ export class Workspace {
   set current(v) { this.ws.current = v; this.save(); }
 }
 
-// ---- links compartilháveis: código comprimido no fragmento (#z=…) ----
+// ---- links compartilháveis: código comprimido no fragmento (#z=…), o formato do playground oficial ----
 const b64url = (bytes) => {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -71,8 +72,10 @@ export async function decodeShare(hash) {
   const h = hash.replace(/^#/, '');
   const params = new URLSearchParams(h);
   if (params.has('z')) {
-    const bytes = unb64url(params.get('z'));
-    return new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw')));
+    // decodificador oficial do playground: mesmo formato, com teto de 1 MiB descomprimido
+    const r = await decodePlanHashWeb(params.get('z'));
+    if (!r.ok) throw new Error(r.code === 'source_too_large' ? 'o código do link passa de 1 MiB' : 'link corrompido');
+    return r.source;
   }
   if (params.has('t')) return new TextDecoder().decode(unb64url(params.get('t')));
   return null;

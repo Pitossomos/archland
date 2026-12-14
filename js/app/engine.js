@@ -131,16 +131,25 @@ export function instanceResolver(ast) {
 
 // ---------------------------------------------------------------- compilação
 
+/** Vistas axonométricas do compilador oficial (ilustrativas). */
+export const VIEWS = ['iso', 'axon'];
+
 /**
  * Compila um arquivo com o compilador oficial e reúne o que a interface usa.
  * @param {string} src
- * @param {{ fetchModule?: (p: string) => Promise<string|null> }} [opts]
+ * @param {{
+ *   fetchModule?: (p: string) => Promise<string|null>,
+ *   view?: 'plan'|'iso'|'axon',     // vista extra (axonométrica), além da planta
+ *   overlays?: Array<'circulation'>, // sobreposições desenhadas sobre a planta
+ * }} [opts]
  */
-export async function compilePlan(src, { fetchModule = async () => null } = {}) {
+export async function compilePlan(src, { fetchModule = async () => null, view = 'plan', overlays = [] } = {}) {
   const t0 = (globalThis.performance || Date).now();
   const { files, parents, world } = await buildWorld(src, fetchModule);
   // onError: 'svg' devolve um cartão de erro desenhado quando a planta não compila
-  const res = Arch.compile(src, { annotate: true, world, onError: 'svg' });
+  const opts = { annotate: true, world, onError: 'svg' };
+  if (overlays.length) opts.overlays = overlays;
+  const res = Arch.compile(src, opts);
   const ok = res.errors.length === 0;
   let model = null;
   let describeError = '';
@@ -184,9 +193,21 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
   });
 
   const levels = model && Array.isArray(model.levels) ? model.levels : null;
+  // cada página leva a Scene oficial, usada pelas exportações (DXF, TXT)
   const pages = !ok ? []
-    : res.pages ? res.pages.map((p) => ({ level: p.level, name: p.name || '', svg: p.svg }))
-      : res.svg ? [{ level: null, name: '', svg: res.svg }] : [];
+    : res.pages ? res.pages.map((p) => ({ level: p.level, name: p.name || '', svg: p.svg, scene: p.scene }))
+      : res.svg ? [{ level: null, name: '', svg: res.svg, scene: res.scene }] : [];
+
+  // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
+  let viewDrawing = null;
+  if (ok && VIEWS.includes(view)) {
+    try {
+      const v = Arch.compile(src, { world, view });
+      if (!v.errors.length && v.svg) viewDrawing = { name: view, svg: v.svg, scene: v.scene };
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
   return {
     ok,
@@ -199,6 +220,9 @@ export async function compilePlan(src, { fetchModule = async () => null } = {}) 
     ast: res.ast || null,
     diagnostics,
     files,
+    view: viewDrawing,
+    src,
+    world,
     lineOf: (offset) => at(offset).line,
     instanceLine,
     ms: (globalThis.performance || Date).now() - t0,

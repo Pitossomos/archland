@@ -12,8 +12,24 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 - `import` de bibliotecas `.arch` (do site ou salvas no navegador).
 - Abas **Dados** (`describe` oficial: áreas, esquadrias, quantitativos, áreas externas, zonas, lote e
   JSON completo), **Diagnósticos**, **Módulos** e **Referência** da linguagem.
-- Arquivos salvos no próprio navegador; abrir e baixar `.arch`; exportar SVG, PNG, JSON e CSV;
-  link de compartilhamento com o código embutido na URL.
+- Vistas **isométrica** e **axonométrica** (pavimentos empilhados) e sobreposição de **circulação**
+  (caminhos da entrada a cada cômodo, gargalos e rotas).
+- Arquivos salvos no próprio navegador; abrir e baixar `.arch`; link de compartilhamento com o código
+  embutido na URL, no mesmo formato do playground oficial (e botão para abrir o arquivo lá).
+
+### Exportações
+
+Todas geradas pelo compilador oficial, no navegador:
+
+| Formato | Conteúdo |
+|---|---|
+| SVG, PNG | desenho do pavimento (ou da vista 3D) exibido |
+| PDF | impressão na folha e escala declaradas (`paper`/`scale`), sem margens: escolha “Salvar como PDF” |
+| DXF | AutoCAD 2000 (ASCII), com camadas e blocos para portas, janelas, louças e cotas; um pavimento ou todos (.zip) |
+| TXT | planta em texto de largura fixa |
+| Quadro de áreas, esquadrias e quantitativos (CSV) | `;` e vírgula decimal (Excel pt-BR); quantitativos = `takeoffCsv` oficial |
+| Plan JSON | formato de intercâmbio oficial, um pavimento por arquivo (volta a `.arch` com `planJsonToArch`) |
+| Modelo describe (JSON) | saída completa do `describe` oficial |
 - Exemplos em `examples/` cobrindo os recursos da linguagem, todos sem erros nem avisos no compilador oficial.
 
 ## Publicar no GitHub Pages
@@ -74,7 +90,8 @@ componentes são exportados).
 
 ```
 index.html, css/app.css      interface
-js/app/engine.js             ponte com o compilador oficial (imports, compile, describe, diagnósticos)
+js/app/engine.js             ponte com o compilador oficial (imports, compile, describe, diagnósticos, vistas)
+js/app/exports.js            exportações (DXF, TXT, Plan JSON, CSVs, ZIP, documento de impressão)
 js/app/                      editor, visualizador, painéis, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
@@ -91,7 +108,6 @@ em `result.levels`.
 
 Recursos avançados do compilador oficial, em issues próprias:
 
-- Exportações DXF, PDF, Plan JSON, ASCII e quantitativos; vistas axonométricas (#2).
 - Verificação: lint por perfil, programa de necessidades (intent), pontuação e impacto de alterações (#3).
 - Assistência de edição: autocompletar, hover, definição, renomear, correções rápidas e formatador (#4).
 
@@ -102,5 +118,10 @@ parâmetros urbanísticos, geração automática de plantas e projetos complemen
 
 - Áreas e quantitativos vêm da geometria declarada; confira-os contra o projeto e a legislação antes de
   usar em documento oficial.
+- PDF: o `toPdf` oficial depende de bibliotecas do Node (pdfkit e fontes), então o site imprime o SVG
+  na folha declarada; o navegador arredonda o tamanho da página ao pixel (menos de 0,1% em A3).
+- Vistas 3D: ilustrativas (o compilador oficial as marca como descontinuadas na 2.0); só paredes
+  explícitas (`wall`) são extrudadas, não as de `walls from rooms`. Plan JSON recusa plantas que importam
+  componentes com paredes derivadas (`E_JSON_DERIVED_IN_INSTANCE`), e o motivo aparece na tela.
 - O compilador está em inglês: mensagens de erro e textos fixos da folha saem em inglês, exceto os que o
   arquivo traduz com `sheet text`.

@@ -26,10 +26,20 @@
       <div class="menu">
         <button id="btn-export" aria-haspopup="true" title="Exportar desenho e dados">Exportar ▾</button>
         <div class="menu-list" id="export-menu" hidden>
-          <button data-export="svg">Desenho (SVG)</button>
-          <button data-export="png">Desenho (PNG)</button>
-          <button data-export="json">Dados (JSON)</button>
-          <button data-export="csv">Cômodos (CSV)</button>
+          <div class="menu-head">Desenho</div>
+          <button data-export="svg">SVG</button>
+          <button data-export="png">PNG</button>
+          <button data-export="pdf" title="Abre a impressão na folha e escala declaradas (paper/scale): escolha “Salvar como PDF”">PDF (imprimir em escala)</button>
+          <button data-export="dxf" title="AutoCAD 2000 (ASCII): abre no AutoCAD, QCAD, LibreCAD, BricsCAD">CAD — DXF</button>
+          <button data-export="dxf-all" data-multi hidden>CAD — DXF de todos os pavimentos (.zip)</button>
+          <button data-export="txt" title="Planta em texto de largura fixa">Texto (TXT)</button>
+          <hr>
+          <div class="menu-head">Dados</div>
+          <button data-export="csv">Quadro de áreas (CSV)</button>
+          <button data-export="openings-csv">Quadro de esquadrias (CSV)</button>
+          <button data-export="takeoff-csv" title="Paredes, faces, perímetros, pisos e esquadrias (takeoff oficial)">Quantitativos (CSV)</button>
+          <button data-export="plan-json" title="Formato de intercâmbio oficial (Plan JSON), um pavimento por arquivo">Plan JSON</button>
+          <button data-export="json" title="Saída completa do describe oficial">Modelo describe (JSON)</button>
         </div>
       </div>
       <button id="btn-share" title="Copiar link com o código embutido">Compartilhar</button>
@@ -41,6 +51,8 @@
           <button id="btn-delete">Excluir arquivo salvo</button>
           <hr>
           <button id="btn-format">Normalizar indentação</button>
+          <hr>
+          <button id="btn-playground" title="Abre este código no playground oficial (playground.archlang.uk)">Abrir no playground oficial ↗</button>
         </div>
       </div>
       <input type="file" id="file-input" accept=".arch,.txt,text/plain" hidden>
@@ -81,6 +93,12 @@
 
       <div class="tab-panel active" id="panel-plan" role="tabpanel">
         <div class="view-toolbar">
+          <select id="view-mode" class="small" title="Vista do desenho" aria-label="Vista do desenho">
+            <option value="plan">Planta</option>
+            <option value="iso">Isométrica</option>
+            <option value="axon">Axonométrica</option>
+          </select>
+          <label class="toggle" id="overlay-wrap" title="Caminhos da entrada a cada cômodo, gargalos e rotas (modelo de circulação oficial)"><input type="checkbox" id="overlay-circ"> circulação</label>
           <div class="levels" id="levels"></div>
           <span class="spacer"></span>
           <span class="hint" id="view-info"></span>
