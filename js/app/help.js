@@ -54,6 +54,9 @@ No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique
 <p><strong>Vistas e exportações:</strong> acima do desenho, escolha Planta, Isométrica ou Axonométrica e ligue a sobreposição de circulação.
 Em <em>Exportar</em>: SVG, PNG, PDF (impressão na folha e escala do <code>paper</code>/<code>scale</code>), DXF para CAD, TXT, quadros de áreas e de esquadrias,
 quantitativos (CSV em pt-BR), Plan JSON e o modelo completo. <em>⋯ → Abrir no playground oficial</em> leva o arquivo atual ao playground.</p>
+<p><strong>Verificação:</strong> lint por perfil (os estrangeiros são consultivos; não há perfil de norma brasileira), pontuação do partido,
+sugestões que entram no código com <em>Inserir</em> (desfaça com <code>Ctrl+Z</code>), programa de necessidades em JSON (<em>Modelo</em> traz um exemplo)
+e impacto das alterações contra uma versão marcada, o exemplo original ou outro arquivo.</p>
 <p>Os exemplos do menu cobrem os recursos da linguagem; ao editar um exemplo, a cópia fica salva neste navegador (use <em>⋯ → Restaurar exemplo original</em> para voltar).
 Referência completa: <a href="https://archlang.uk" target="_blank" rel="noopener">documentação oficial</a>.</p>`;
   h += '<h2>Referência rápida</h2><div class="table-wrap"><table class="data"><thead><tr><th>Grupo</th><th>Sintaxe</th><th>Notas</th></tr></thead><tbody>';

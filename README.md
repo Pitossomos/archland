@@ -11,7 +11,16 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 - Plantas com vários pavimentos (`level`): uma página por pavimento.
 - `import` de bibliotecas `.arch` (do site ou salvas no navegador).
 - Abas **Dados** (`describe` oficial: áreas, esquadrias, quantitativos, áreas externas, zonas, lote e
-  JSON completo), **Diagnósticos**, **Módulos** e **Referência** da linguagem.
+  JSON completo), **Diagnósticos**, **Verificação**, **Módulos** e **Referência** da linguagem.
+- Aba **Verificação**, com as análises do compilador oficial:
+  - lint por perfil (básico, acessibilidade e os perfis consultivos de China, Reino Unido e EUA), com a
+    norma e o item que sustentam cada aviso e a cobertura de cada família de regras;
+  - pontuação de qualidade do partido (circulação, zoneamento, iluminação, geometria, mobiliário, fachada);
+  - sugestões de topologia (cômodo inalcançável, sem janela) inseridas no código com um clique;
+  - programa de necessidades em JSON (`intent`: cômodos, áreas, janelas, adjacências, dimensões mínimas),
+    verificado item a item;
+  - impacto de alterações contra uma versão de referência, o exemplo original ou outro arquivo: o que mudou,
+    por quê, avisos que surgiram ou sumiram e variação de áreas e de percursos.
 - Vistas **isométrica** e **axonométrica** (pavimentos empilhados) e sobreposição de **circulação**
   (caminhos da entrada a cada cômodo, gargalos e rotas).
 - Arquivos salvos no próprio navegador; abrir e baixar `.arch`; link de compartilhamento com o código
@@ -106,9 +115,8 @@ em `result.levels`.
 
 ## Próximos passos
 
-Recursos avançados do compilador oficial, em issues próprias:
+Recursos avançados do compilador oficial, em issue própria:
 
-- Verificação: lint por perfil, programa de necessidades (intent), pontuação e impacto de alterações (#3).
 - Assistência de edição: autocompletar, hover, definição, renomear, correções rápidas e formatador (#4).
 
 Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: quantitativos com vínculo SINAPI,
@@ -118,6 +126,11 @@ parâmetros urbanísticos, geração automática de plantas e projetos complemen
 
 - Áreas e quantitativos vêm da geometria declarada; confira-os contra o projeto e a legislação antes de
   usar em documento oficial.
+- Verificação: o compilador não tem perfil de norma brasileira (NBR, código de obras, plano diretor); os
+  perfis estrangeiros são consultivos e servem só de referência. A checagem de parâmetros urbanísticos
+  locais fica para um módulo próprio.
+- Programa de necessidades: os conceitos de ambiente casam rótulos em português pelo uso declarado
+  (`uses`); alguns, como suíte, só reconhecem rótulos em inglês.
 - PDF: o `toPdf` oficial depende de bibliotecas do Node (pdfkit e fontes), então o site imprime o SVG
   na folha declarada; o navegador arredonda o tamanho da página ao pixel (menos de 0,1% em A3).
 - Vistas 3D: ilustrativas (o compilador oficial as marca como descontinuadas na 2.0); só paredes

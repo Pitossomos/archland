@@ -8,6 +8,7 @@ import {
   ExportError, dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, zipStore, printDocument, levelSuffix, playgroundUrl,
 } from './exports.js';
 import { renderHelp } from './help.js';
+import { VerifyPanel } from './verify.js';
 import { MODULES } from '../modules/registry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -267,6 +268,7 @@ async function runCompile({ fit = false } = {}) {
 
   if (activeTab() === 'data') renderDataTab();
   if (activeTab() === 'modules') renderModules();
+  if (activeTab() === 'verify') verifySoon();
 }
 
 /** Mostra a página (pavimento) atual, ou a vista axonométrica, no visualizador. */
@@ -338,11 +340,12 @@ for (const tab of document.querySelectorAll('.tab')) {
     for (const p of document.querySelectorAll('.tab-panel')) p.classList.toggle('active', p.id === 'panel-' + tab.dataset.tab);
     if (tab.dataset.tab === 'data') renderDataTab();
     if (tab.dataset.tab === 'modules') renderModules();
+    if (tab.dataset.tab === 'verify') { verifySoon.cancel(); verify.update(state.result); }
     if (tab.dataset.tab === 'plan' && viewer.fitted) viewer.fit();
   });
 }
 // cliques em linhas de tabelas e diagnósticos levam ao código
-for (const id of ['panel-data', 'panel-diag']) {
+for (const id of ['panel-data', 'panel-diag', 'panel-verify']) {
   $(id).addEventListener('click', (e) => {
     const row = e.target.closest('[data-line]');
     if (!row) return;
@@ -350,6 +353,29 @@ for (const id of ['panel-data', 'panel-diag']) {
     if (line > 0) editor.goTo(line, +(row.dataset.col || 1));
   });
 }
+
+// ---------------------------------------------------------------- verificação
+const verify = new VerifyPanel({
+  el: $('panel-verify'),
+  fetchModule,
+  fileKey: () => storeKey(),
+  files: () => {
+    const list = state.examples.map((x) => ({ key: 'ex:' + x.file, title: `exemplo: ${x.title}` }));
+    for (const f of ws.list()) if (!f.example && !f.name.startsWith('examples/')) list.push({ key: 'ws:' + f.name, title: `arquivo: ${f.name}` });
+    return list.filter((f) => f.key !== state.key);
+  },
+  readFile: async (key) => {
+    if (key.startsWith('ex:')) return ws.get('examples/' + key.slice(3)) ?? (await fetchText('examples/' + key.slice(3)));
+    return ws.get(key.slice(3));
+  },
+  originalOf: async () => (isExample() ? fetchText('examples/' + state.key.slice(3)) : null),
+  source: () => editor.value,
+  refresh: async () => { compileSoon.cancel(); await runCompile(); return state.result; },
+  insertAfter: (line, text) => editor.insertLineAfter(line, text),
+  toast,
+});
+// lint, pontuação e sugestões custam algumas centenas de ms: só com a aba aberta e após uma pausa
+const verifySoon = debounce(() => { if (activeTab() === 'verify') verify.update(state.result); }, 700);
 
 function renderModules() {
   const el = $('panel-modules');
