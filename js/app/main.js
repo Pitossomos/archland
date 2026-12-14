@@ -369,6 +369,8 @@ const verify = new VerifyPanel({
     return ws.get(key.slice(3));
   },
   originalOf: async () => (isExample() ? fetchText('examples/' + state.key.slice(3)) : null),
+  source: () => editor.value,
+  refresh: async () => { compileSoon.cancel(); await runCompile(); return state.result; },
   insertAfter: (line, text) => editor.insertLineAfter(line, text),
   toast,
 });

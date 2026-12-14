@@ -1,7 +1,7 @@
 // Aba Verificação: lint por perfil, pontuação de qualidade (taste), sugestões de topologia,
 // programa de necessidades (intent) e impacto de alterações, todos do compilador oficial.
 // As funções de análise são puras (testadas no Node); VerifyPanel cuida da interface.
-import { Arch, buildWorld } from './engine.js';
+import { Arch, buildWorld, lineIndex } from './engine.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
@@ -62,9 +62,19 @@ export function conceptList() {
 /** Lint oficial por perfil, com a camada de cada aviso (projeto × desenho). */
 export function lintOf(result, profile) {
   const r = Arch.lintReport(result.src, { world: result.world, ...(profile ? { profile } : {}) });
+  const idx = new Map(); // índice de linhas por módulo importado, montado sob demanda
+  const fileLineOf = (d) => {
+    const text = (result.files || {})[d.file];
+    const start = Array.isArray(d.span) ? d.span[0] : d.span && d.span.start;
+    if (text == null || start == null) return 0;
+    if (!idx.has(d.file)) idx.set(d.file, lineIndex(text));
+    return idx.get(d.file)(start).line;
+  };
   const diagnostics = r.diagnostics.map((d) => ({
     ...d,
     layer: Arch.LINT_CODE_LAYERS[d.code] || 'validity',
+    // avisos de módulos importados vêm sem linha: a do módulo sai do span; o clique vai ao import
+    fileLine: d.file ? d.line || fileLineOf(d) : 0,
     mainLine: d.file ? result.importLineOf(d.file) : d.line || 0,
   }));
   return { ...r, diagnostics };
@@ -78,6 +88,58 @@ export function tasteOf(result, profile) {
 /** Sugestões de portas e janelas para cômodos inacessíveis, sem entrada ou sem janela. */
 export function suggestionsOf(result) {
   return Arch.suggestTopology(result.src, { world: result.world });
+}
+
+const REPEATS = new Set(['for', 'while']);
+const inSpan = (n, off) => !!(n && n.span && off >= n.span.start && off < n.span.end);
+const CHILD_KEYS = ['body', 'then', 'else', 'children', 'rooms'];
+
+/**
+ * Linha depois da qual entra uma sugestão para o cômodo `roomId`. As sugestões trazem posições
+ * absolutas da planta: dentro de um laço a linha se repetiria a cada volta, e dentro de um
+ * componente seria deslocada com cada instância. Por isso, para cômodos de componente vale a linha
+ * do `place` da instância, e dentro de `for`/`while` a do fim do laço mais externo.
+ * @returns {number} 0 quando não há lugar seguro (componente chamado sem `place`)
+ */
+export function insertionLine(result, roomId) {
+  const ast = result && result.ast;
+  let line = result ? result.lineOfAnyId(roomId) : 0;
+  if (!line || !ast) return 0;
+  const src = result.src;
+  const offsetOfLine = (l) => {
+    let off = 0;
+    for (let i = 1; i < l; i++) { off = src.indexOf('\n', off) + 1; if (!off) return -1; }
+    while (src[off] === ' ' || src[off] === '\t') off++;
+    return off;
+  };
+  let off = offsetOfLine(line);
+  const comps = ast.components instanceof Map ? [...ast.components.values()] : Object.values(ast.components || {});
+  if (comps.some((c) => inSpan(c, off))) {
+    const segs = String(roomId).split('.');
+    if (segs.length < 2) return 0;
+    let place = null;
+    const find = (nodes) => {
+      for (const n of nodes || []) {
+        if (place || !n || typeof n !== 'object') continue;
+        if (n.kind === 'place' && n.alias === segs[0]) { place = n; return; }
+        for (const k of CHILD_KEYS) if (Array.isArray(n[k])) find(n[k]);
+      }
+    };
+    find(ast.body);
+    if (!place) return 0;
+    line = place.line;
+    off = place.span ? place.span.start : offsetOfLine(line);
+  }
+  let loop = null;
+  const climb = (nodes) => {
+    for (const n of nodes || []) {
+      if (!inSpan(n, off)) continue;
+      if (!loop && REPEATS.has(n.kind)) loop = n;
+      for (const k of CHILD_KEYS) if (Array.isArray(n[k])) climb(n[k]);
+    }
+  };
+  climb(ast.body);
+  return loop ? result.lineOf(Math.max(loop.span.start, loop.span.end - 1)) : line;
 }
 
 /**
@@ -96,11 +158,20 @@ export function checkBrief(result, text) {
   return { errors: [], check: Arch.validateIntent(result.src, parsed.intent, { world: result.world }) };
 }
 
-/** Impacto (o que mudou, por quê, o que ficou parado) e comparação de duas versões. */
-export function impactOf(before, beforeWorld, result) {
-  const impact = Arch.impact(before, result.src, { world: result.world, beforeWorld });
+/**
+ * Impacto (o que mudou, por quê, o que ficou parado) e comparação de duas versões.
+ * @param {string} before código da referência
+ * @param {{world: object, files?: Object<string,string>}} beforeBuilt módulos da referência (buildWorld)
+ * @param {object} result compilação atual (compilePlan)
+ */
+export function impactOf(before, beforeBuilt, result) {
+  const impact = Arch.impact(before, result.src, { world: result.world, beforeWorld: beforeBuilt.world });
   let diff = null;
-  try { diff = Arch.diffPlans(before, result.src, { world: result.world }); } catch (e) { diff = null; }
+  if (impact.ok) {
+    // diffPlans compila as duas versões com o mesmo mundo: junta os módulos de ambas
+    const world = Arch.makeVirtualWorld({ ...(beforeBuilt.files || {}), ...(result.files || {}) });
+    try { diff = Arch.diffPlans(before, result.src, { world }); } catch (e) { diff = { ok: false, diagnostics: [{ message: String(e.message || e) }] }; }
+  }
   return { impact, diff };
 }
 
@@ -117,10 +188,11 @@ export function lintHtml(rep) {
     h += `<h4>${LAYER_PT[layer]} <span class="pill">${list.length}</span></h4><ul class="diag-list">`;
     for (const d of list) {
       const src = d.rule && d.rule.document ? `${d.rule.document}${d.rule.clause ? `, ${d.rule.clause}` : ''}${d.rule.edition ? ` (${d.rule.edition})` : ''}` : '';
-      h += `<li${lineAttr(d.mainLine)}><span class="sev warning">▲</span><span class="loc">${d.file ? esc(`${d.file}:${d.line}`) : `L${d.line || '—'}`}${d.level != null ? `<br>pav. ${esc(d.level)}` : ''}</span>`;
+      const loc = d.file ? esc(d.fileLine ? `${d.file}:${d.fileLine}` : d.file) : `L${d.line || '—'}`;
+      h += `<li${lineAttr(d.mainLine)}><span class="sev warning">▲</span><span class="loc">${loc}${d.level != null ? `<br>pav. ${esc(d.level)}` : ''}</span>`;
       h += `<span><span class="code">${esc(d.code)}</span> — ${esc(d.message)}`;
       if (src) h += `<br><span class="hint">Referência: ${esc(src)}${d.rule.verification ? ` · verificação: ${esc(d.rule.verification)}` : ''}</span>`;
-      if (d.fix) h += `<details class="fix"><summary>Como corrigir</summary>${esc(d.fix)}</details>`;
+      if (d.fix) h += `<details class="fix" data-k="${esc(`${d.code}:${d.file || ''}:${d.fileLine || d.line || ''}`)}"><summary>Como corrigir</summary>${esc(d.fix)}</details>`;
       h += '</span></li>';
     }
     h += '</ul>';
@@ -130,7 +202,7 @@ export function lintHtml(rep) {
     const partial = (cov.families || []).filter((f) => f.status !== 'ran');
     const uncl = cov.unclassifiedRooms || [];
     if (partial.length || uncl.length) {
-      h += `<details class="json"><summary>Cobertura do lint: ${partial.length} família(s) com regras puladas${uncl.length ? `, ${uncl.length} cômodo(s) sem uso` : ''}</summary><ul>`;
+      h += `<details class="json" data-k="cov"><summary>Cobertura do lint: ${partial.length} família(s) com regras puladas${uncl.length ? `, ${uncl.length} cômodo(s) sem uso` : ''}</summary><ul>`;
       for (const f of partial) {
         const why = (f.skipped || []).map((k) => k.why || k.reason).filter(Boolean);
         h += `<li><strong>${esc(f.family)}</strong> (${f.status === 'skipped' ? 'pulada' : 'parcial'})${why.length ? ': ' + esc([...new Set(why)].join('; ')) : ''}</li>`;
@@ -162,14 +234,21 @@ export function tasteHtml(t, lineOfId) {
   return h;
 }
 
-export function suggestionsHtml(list, lineOfId) {
+/**
+ * @param {Function} lineOfId linha do cômodo (para o clique)
+ * @param {Function} [whereOf] linha depois da qual a sugestão entra (insertionLine); 0 desativa o botão
+ */
+export function suggestionsHtml(list, lineOfId, whereOf = lineOfId) {
   if (!list.length) return '<div class="ok-box">✓ Todos os cômodos têm acesso e janela quando precisam.</div>';
   let h = '<ul class="suggest-list">';
   list.forEach((s, i) => {
     const line = lineOfId(s.roomId);
+    const at = whereOf(s.roomId);
+    const title = !at ? 'O cômodo vem de um componente chamado sem place: escreva a linha à mão'
+      : at === line ? 'Insere a linha logo depois do cômodo' : `Insere a linha depois da linha ${at} (fora do laço ou do componente)`;
     h += `<li><div${lineAttr(line)} class="suggest-problem"><span class="code">${esc(s.code)}</span> — ${esc(s.problem)}${line ? ` <span class="muted">(L${line})</span>` : ''}</div><ol>`;
     s.candidates.forEach((c, j) => {
-      h += `<li><code>${esc(c.insertText)}</code> <button class="small" data-suggest="${i}:${j}"${line ? '' : ' disabled'} title="Insere a linha logo depois do cômodo">Inserir</button><br><span class="hint">${esc(c.rationale)}</span></li>`;
+      h += `<li><code>${esc(c.insertText)}</code> <button class="small" data-suggest="${i}:${j}"${at ? '' : ' disabled'} title="${esc(title)}">Inserir</button><br><span class="hint">${esc(c.rationale)}</span></li>`;
     });
     h += '</ol></li>';
   });
@@ -209,8 +288,17 @@ export function impactHtml({ impact, diff }, lineOfId) {
     if (t.net_area_m2) h += `<div class="card"><div class="v">${signed(t.net_area_m2.delta)} m²</div><div class="k">área útil (${num(t.net_area_m2.before)} → ${num(t.net_area_m2.after)})</div></div>`;
     h += '</div>';
   }
-  if (!im.ok) h += '<p class="errors">A versão atual tem erros que a referência não tinha (veja “Quebrou”).</p>';
-  if ((im.lets || []).length) h += `<h4>Variáveis (let)</h4><ul>${im.lets.map((l) => `<li><code>${esc(l.name)}</code>: ${esc(l.before)} → ${esc(l.after)}</li>`).join('')}</ul>`;
+  if (!im.ok) {
+    // o painel só roda com a versão atual sem erros: quem não compila é a referência
+    const errs = ((im.diagnostics || {}).healed || []).filter((d) => d.severity === 'error');
+    h += '<p class="errors">A referência não compila, então não dá para comparar: corrija-a ou escolha outra.</p>';
+    if (errs.length) h += `<h4>Erros da referência</h4><ul class="errors">${errs.map((d) => `<li><span class="code">${esc(d.code)}</span> — ${esc(d.message)}</li>`).join('')}</ul>`;
+    return h;
+  }
+  const letText = (l) => ('before' in l || 'after' in l
+    ? `${esc(l.before ?? '—')} → ${esc(l.after ?? '—')}`
+    : `recalculada${(l.reads || []).length ? ` (depende de ${l.reads.map((r) => `<code>${esc(r)}</code>`).join(', ')})` : ''}`);
+  if ((im.lets || []).length) h += `<h4>Variáveis (let)</h4><ul>${im.lets.map((l) => `<li><code>${esc(l.name)}</code>: ${letText(l)}</li>`).join('')}</ul>`;
   const changed = im.changed || [];
   h += `<h4>Alterados <span class="pill">${changed.length}</span></h4>`;
   if (changed.length) {
@@ -225,6 +313,10 @@ export function impactHtml({ impact, diff }, lineOfId) {
   const dg = im.diagnostics || {};
   if ((dg.broke || []).length) h += `<h4>Quebrou</h4><ul class="errors">${dg.broke.map((d) => `<li><span class="code">${esc(d.code)}</span> — ${esc(d.message)}</li>`).join('')}</ul>`;
   if ((dg.healed || []).length) h += `<h4>Corrigiu</h4><ul>${dg.healed.map((d) => `<li><span class="code">${esc(d.code)}</span> — ${esc(d.message)}</li>`).join('')}</ul>`;
+  if (diff && !diff.ok) {
+    const why = ((diff.diagnostics || [])[0] || {}).message;
+    h += `<p class="muted">Circulação não comparada${why ? `: ${esc(why)}` : ''}.</p>`;
+  }
   const circ = diff && diff.ok ? diff.circulation || [] : [];
   if (circ.length) {
     h += '<h4>Circulação (caminho a partir da entrada)</h4><table class="data"><thead><tr><th>Cômodo</th><th class="num">Percurso (mm)</th><th class="num">Passagem mínima (mm)</th></tr></thead><tbody>';
@@ -242,7 +334,8 @@ const store = {
 };
 
 /**
- * Painel da aba Verificação.
+ * Painel da aba Verificação. A estrutura (seletores, programa, referência) é montada uma vez por
+ * arquivo; cada compilação só refaz os resultados, mantendo rolagem, foco e seções abertas.
  * @param {{
  *   el: HTMLElement,
  *   fetchModule: (p: string) => Promise<string|null>,
@@ -250,6 +343,8 @@ const store = {
  *   files: () => {key: string, title: string}[],
  *   readFile: (key: string) => Promise<string|null>,
  *   originalOf: () => Promise<string|null>,  // código original do exemplo aberto, se for exemplo
+ *   source: () => string,                    // código no editor agora
+ *   refresh: () => Promise<object|null>,     // compila o código do editor já e devolve o resultado
  *   insertAfter: (line: number, text: string) => void,
  *   toast: (msg: string) => void,
  * }} deps
@@ -261,102 +356,154 @@ export class VerifyPanel {
     this.tasteProfile = store.get('archland.tasteProfile') || '';
     this.result = null;
     this.suggestions = [];
+    this.built = null;   // arquivo para o qual a estrutura do painel foi montada
+    this.ref = null;     // referência escolhida para o impacto (null = padrão do arquivo)
+    this.refSig = '';
+    this.impactSeq = 0;
     this.el.addEventListener('change', (e) => this.onChange(e));
     this.el.addEventListener('click', (e) => this.onClick(e));
   }
 
-  briefKey() { return `archland.brief.${this.fileKey() || '-'}`; }
-  baselineKey() { return `archland.baseline.${this.fileKey() || '-'}`; }
+  key() { return this.fileKey() || '-'; }
+  briefKey() { return `archland.brief.${this.key()}`; }
+  baselineKey() { return `archland.baseline.${this.key()}`; }
+  baseline() {
+    try { const b = JSON.parse(store.get(this.baselineKey()) || 'null'); return b && typeof b.src === 'string' ? b : null; } catch (e) { return null; }
+  }
 
-  /** Redesenha tudo a partir de um resultado de compilePlan (sem erros). */
+  /** Atualiza a partir de um resultado de compilePlan. */
   async update(result) {
-    this.result = result;
     const el = this.el;
+    const key = this.key();
     if (!result || !result.ok) {
+      if (this.built === key && this.result) {
+        // erro de digitação no meio da edição: mantém a última verificação, avisando
+        el.querySelector('#verify-stale').hidden = false;
+        for (const b of el.querySelectorAll('[data-suggest]')) b.disabled = true;
+        return;
+      }
+      this.result = null;
+      this.built = null;
       el.innerHTML = '<div class="panel-inner muted">Compile uma planta sem erros para verificá-la.</div>';
       return;
     }
-    const keepBrief = el.querySelector('#brief-text');
-    const briefText = keepBrief && keepBrief.dataset.key === this.briefKey() ? keepBrief.value : store.get(this.briefKey()) || '';
-    const refSel = el.querySelector('#impact-ref');
-    const ref = refSel ? refSel.value : (store.get(this.baselineKey()) ? 'baseline' : '');
+    this.result = result;
+    if (this.built !== key) this.build(key);
+    else this.syncRefOptions();
+    el.querySelector('#verify-stale').hidden = true;
+
+    const lineOfId = (id) => result.lineOfAnyId(id);
+    this.run('#lint-out', () => lintHtml(lintOf(result, this.lintProfile)));
+    this.run('#taste-out', () => tasteHtml(tasteOf(result, this.tasteProfile), lineOfId));
+    this.run('#suggest-out', () => {
+      this.suggestions = suggestionsOf(result);
+      return suggestionsHtml(this.suggestions, lineOfId, (id) => insertionLine(result, id));
+    });
+    const briefText = el.querySelector('#brief-text').value;
+    if (briefText.trim()) this.run('#brief-out', () => briefHtml(checkBrief(result, briefText)));
+    else el.querySelector('#brief-out').innerHTML = '';
+    await this.runImpact();
+  }
+
+  /** Monta a estrutura do painel para o arquivo aberto. */
+  build(key) {
+    this.built = key;
+    this.ref = null;
     // a 1ª opção de cada perfil é o padrão do compilador (valor vazio)
     const opt = (map, cur) => Object.entries(map).map(([v, t], i) => {
       const val = i === 0 ? '' : v;
       return `<option value="${esc(val)}"${val === cur ? ' selected' : ''}>${esc(t)}</option>`;
     }).join('');
-
+    const ref = this.refOptions();
+    this.refSig = ref.sig;
     let h = '<div class="panel-inner verify">';
     h += '<p class="muted">Verificações do compilador oficial. Os perfis estrangeiros são consultivos; não há perfil com normas brasileiras (NBR, códigos de obras): use as referências citadas só como comparação.</p>';
-
-    // lint
+    h += '<p id="verify-stale" class="errors" hidden>A planta tem erros agora: os resultados abaixo são da última versão sem erros.</p>';
     h += `<section><h2>Lint <select id="lint-profile" class="small">${opt(LINT_PROFILE_PT, this.lintProfile)}</select></h2><div id="lint-out"></div></section>`;
-    // taste
     h += `<section><h2>Pontuação de qualidade <select id="taste-profile" class="small">${opt(TASTE_PROFILE_PT, this.tasteProfile)}</select></h2><div id="taste-out"></div></section>`;
-    // sugestões
     h += '<section><h2>Sugestões de topologia</h2><div id="suggest-out"></div></section>';
-    // programa
     h += `<section><h2>Programa de necessidades</h2>
 <p class="muted">JSON no formato oficial de <em>intent</em>, guardado neste navegador junto com o arquivo. Áreas em m², dimensões em mm; cada faixa cita o trecho do programa (<code>source</code>).</p>
-<textarea id="brief-text" class="brief" spellcheck="false" data-key="${esc(this.briefKey())}" placeholder="Clique em “Modelo” para começar.">${esc(briefText)}</textarea>
+<textarea id="brief-text" class="brief" spellcheck="false" placeholder="Clique em “Modelo” para começar.">${esc(store.get(this.briefKey()) || '')}</textarea>
 <div class="row"><button class="small" data-act="brief-check">Verificar</button> <button class="small" data-act="brief-template">Modelo</button>
-<details class="inline"><summary>Conceitos de ambiente</summary><div id="concepts"></div></details></div>
+<details class="inline"><summary>Conceitos de ambiente</summary><div id="concepts">${conceptsHtml()}</div></details></div>
 <div id="brief-out"></div></section>`;
-    // impacto
     h += `<section><h2>Impacto de alterações</h2>
-<div class="row"><label>Comparar com <select id="impact-ref" class="small">${this.refOptions(ref)}</select></label>
+<div class="row"><label>Comparar com <select id="impact-ref" class="small">${ref.html}</select></label>
 <button class="small" data-act="baseline-set" title="Guarda o código atual como referência deste arquivo">Marcar versão atual</button></div>
 <div id="impact-out"></div></section>`;
     h += '</div>';
-    el.innerHTML = h;
-    el.querySelector('#concepts').innerHTML = conceptsHtml();
-
-    const lineOfId = (id) => result.lineOfAnyId(id);
-    this.run('#lint-out', () => lintHtml(lintOf(result, this.lintProfile)));
-    this.run('#taste-out', () => tasteHtml(tasteOf(result, this.tasteProfile), lineOfId));
-    this.run('#suggest-out', () => { this.suggestions = suggestionsOf(result); return suggestionsHtml(this.suggestions, lineOfId); });
-    if (briefText.trim()) this.run('#brief-out', () => briefHtml(checkBrief(result, briefText)));
-    await this.runImpact();
+    this.el.innerHTML = h;
   }
 
+  /** Executa fn e põe o HTML em `sel`, reabrindo os <details> que estavam abertos. */
   run(sel, fn) {
     const out = this.el.querySelector(sel);
+    const open = new Set([...out.querySelectorAll('details[open][data-k]')].map((d) => d.dataset.k));
     try { out.innerHTML = fn(); } catch (e) { console.error(e); out.innerHTML = `<p class="errors">Falha: ${esc(e.message || e)}</p>`; }
+    for (const d of out.querySelectorAll('details[data-k]')) if (open.has(d.dataset.k)) d.open = true;
   }
 
-  refOptions(cur) {
+  /** Opções de referência do impacto; padrão: versão marcada, senão o exemplo original, senão nenhuma. */
+  refOptions() {
     const opts = [];
-    const base = store.get(this.baselineKey());
+    const base = this.baseline();
     if (base) {
-      const when = new Date(JSON.parse(base).at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+      const when = new Date(base.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
       opts.push(['baseline', `versão marcada (${when})`]);
     }
     if ((this.fileKey() || '').startsWith('examples/')) opts.push(['original', 'exemplo original']);
     for (const f of this.files()) opts.push([`file:${f.key}`, f.title]);
-    const sel = cur || (opts[0] && opts[0][0]) || '';
-    return '<option value="">—</option>' + opts.map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    const values = ['', ...opts.map((o) => o[0])];
+    let sel = this.ref ?? (base ? 'baseline' : opts.some((o) => o[0] === 'original') ? 'original' : '');
+    if (!values.includes(sel)) sel = '';
+    this.ref = sel;
+    const sig = opts.map((o) => o.join('=')).join('|');
+    const html = '<option value="">—</option>' + opts.map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    return { html, sig };
+  }
+
+  /** Refaz as opções de referência só se mudaram (novo arquivo salvo, versão marcada). */
+  syncRefOptions(force = false) {
+    const { html, sig } = this.refOptions();
+    const sel = this.el.querySelector('#impact-ref');
+    if (force || sig !== this.refSig) { sel.innerHTML = html; this.refSig = sig; }
+    sel.value = this.ref;
   }
 
   async runImpact() {
+    const seq = ++this.impactSeq;
+    const result = this.result;
+    const stale = () => seq !== this.impactSeq || this.result !== result;
     const out = this.el.querySelector('#impact-out');
-    const ref = this.el.querySelector('#impact-ref').value;
+    const ref = this.ref;
     if (!ref) { out.innerHTML = '<p class="muted">Marque a versão atual como referência, edite e volte aqui; ou compare com outro arquivo.</p>'; return; }
     let before = null;
     try {
-      if (ref === 'baseline') before = JSON.parse(store.get(this.baselineKey()) || 'null')?.src ?? null;
+      if (ref === 'baseline') before = this.baseline()?.src ?? null;
       else if (ref === 'original') before = await this.originalOf();
       else if (ref.startsWith('file:')) before = await this.readFile(ref.slice(5));
     } catch (e) { before = null; }
+    if (stale()) return;
     if (before == null) { out.innerHTML = '<p class="errors">Não foi possível ler a referência.</p>'; return; }
-    const result = this.result;
     if (before === result.src) { out.innerHTML = '<p class="muted">O código atual é igual à referência.</p>'; return; }
-    const { world: beforeWorld } = await buildWorld(before, this.fetchModule);
-    if (this.result !== result) return;
-    this.run('#impact-out', () => impactHtml(impactOf(before, beforeWorld, result), (id) => result.lineOfAnyId(id)));
+    const built = await buildWorld(before, this.fetchModule);
+    if (stale()) return;
+    this.run('#impact-out', () => impactHtml(impactOf(before, built, result), (id) => result.lineOfAnyId(id)));
+  }
+
+  /** Resultado da compilação do código que está no editor agora (compila se preciso). */
+  async fresh() {
+    if (this.result && this.source() === this.result.src) return this.result;
+    const r = await this.refresh();
+    if (!r || r.src !== this.source()) { this.toast('Aguarde a compilação terminar e tente de novo.'); return null; }
+    if (!r.ok) { this.toast('O código atual tem erros: corrija-os antes.'); return null; }
+    return r;
   }
 
   onChange(e) {
     const t = e.target;
+    if (!this.result) return;
     if (t.id === 'lint-profile') {
       this.lintProfile = t.value;
       store.set('archland.lintProfile', t.value || null);
@@ -366,20 +513,33 @@ export class VerifyPanel {
       store.set('archland.tasteProfile', t.value || null);
       this.run('#taste-out', () => tasteHtml(tasteOf(this.result, this.tasteProfile), (id) => this.result.lineOfAnyId(id)));
     } else if (t.id === 'impact-ref') {
+      this.ref = t.value;
       this.runImpact();
     } else if (t.id === 'brief-text') {
       store.set(this.briefKey(), t.value.trim() ? t.value : null);
     }
   }
 
-  onClick(e) {
+  async onClick(e) {
     const b = e.target.closest('button');
     if (!b || !this.result) return;
     if (b.dataset.suggest) {
       const [i, j] = b.dataset.suggest.split(':').map(Number);
       const s = this.suggestions[i];
-      const line = s && this.result.lineOfAnyId(s.roomId);
-      if (line) this.insertAfter(line, s.candidates[j].insertText);
+      if (!s) return;
+      if (this.source() !== this.result.src) {
+        // as linhas das sugestões são da última compilação: atualiza antes de inserir
+        this.toast('O código mudou desde a última verificação: sugestões atualizadas, confira e insira de novo.');
+        for (const x of this.el.querySelectorAll('[data-suggest]')) x.disabled = true;
+        this.refresh();
+        return;
+      }
+      const line = insertionLine(this.result, s.roomId);
+      if (!line) return;
+      this.insertAfter(line, s.candidates[j].insertText);
+      // as linhas das outras sugestões mudaram: ficam bloqueadas até a próxima verificação
+      for (const x of this.el.querySelectorAll('[data-suggest]')) x.disabled = true;
+      this.refresh();
       return;
     }
     const act = b.dataset.act;
@@ -393,9 +553,13 @@ export class VerifyPanel {
       store.set(this.briefKey(), ta.value.trim() ? ta.value : null);
       this.run('#brief-out', () => briefHtml(checkBrief(this.result, ta.value)));
     } else if (act === 'baseline-set') {
-      store.set(this.baselineKey(), JSON.stringify({ src: this.result.src, at: Date.now() }));
-      this.el.querySelector('#impact-ref').innerHTML = this.refOptions('baseline');
+      const r = await this.fresh();
+      if (!r) return;
+      store.set(this.baselineKey(), JSON.stringify({ src: r.src, at: Date.now() }));
+      this.ref = 'baseline';
       this.toast('Versão atual marcada como referência.');
+      if (r !== this.result) { await this.update(r); return; }
+      this.syncRefOptions(true);
       this.runImpact();
     }
   }
