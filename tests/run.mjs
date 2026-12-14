@@ -12,6 +12,7 @@ import {
   dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, parseCsv, toCsvBr, zipStore, crc32, printDocument, svgPaperSize, playgroundUrl,
 } from '../js/app/exports.js';
 import { decodeShare } from '../js/app/storage.js';
+import { lintOf, tasteOf, suggestionsOf, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -224,6 +225,66 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   let err = '';
   try { await decodeShare('#z=AAAA'); } catch (e) { err = e.message; }
   ok(err === 'link corrompido', `link inválido recusado: ${err}`);
+}
+
+{ // verificação: lint por perfil
+  const casa = results['casa-terrea.arch'];
+  const base = lintOf(casa, '');
+  const uk = lintOf(casa, 'uk-residential-advisory');
+  ok(base.diagnostics.length > 0 && base.diagnostics.every((d) => d.layer === 'validity' || d.layer === 'drafting'), 'lint: avisos com camada');
+  const small = uk.diagnostics.find((d) => d.code === 'W_ROOM_TOO_SMALL');
+  ok(small && small.rule && /Nationally Described Space Standard/.test(small.rule.document) && small.mainLine > 0, 'lint UK: referência da norma e linha');
+  ok(/Referência: Nationally Described Space Standard/.test(lintHtml(uk)), 'lint: referência exibida');
+  const r8 = results['08-script.arch'];
+  const l8 = lintOf(r8, '');
+  ok(l8.diagnostics.every((d) => d.mainLine >= 1), 'lint com imports: toda linha aponta para o arquivo principal');
+}
+{ // verificação: pontuação
+  const t = tasteOf(results['casa-terrea.arch'], '');
+  ok(t.score >= 0 && t.score <= 1 && Object.keys(t.subscores).includes('circulation') && t.criteria.length > 5, `taste: nota ${t.score}`);
+  const html = tasteHtml(t, (id) => results['casa-terrea.arch'].lineOfAnyId(id));
+  ok(/R7 daylight-ratio/.test(html) && /data-line="\d+"/.test(html), 'taste: critérios com link para o código');
+  ok(Object.keys(Arch.TASTE_PROFILES).every((p) => tasteOf(results['casa-terrea.arch'], p).profile === p), 'taste: todos os perfis');
+}
+{ // verificação: sugestões de topologia
+  const src = 'plan "S" {\n  room id=a at (0,0) size 4000x3000 label "Sala" uses living\n  room id=b right-of a align top size 3000x3000 label "Quarto" uses bedroom\n  walls from rooms exterior 200 partition 100\n  door on a.left at 1000 from start width 900\n}';
+  const r = await build(src);
+  const sg = suggestionsOf(r);
+  ok(sg.some((x) => x.code === 'W_ROOM_UNREACHABLE' && x.roomId === 'b') && sg.some((x) => x.code === 'W_BEDROOM_NO_WINDOW'), 'sugestões: quarto sem acesso e sem janela');
+  ok(/data-suggest="0:0"/.test(suggestionsHtml(sg, (id) => r.lineOfAnyId(id))) && r.lineOfAnyId('b') === 3, 'sugestões: botão inserir e linha do cômodo');
+  // aplicar a 1ª sugestão de acesso resolve o problema
+  const fix = sg.find((x) => x.code === 'W_ROOM_UNREACHABLE').candidates[0].insertText;
+  const lines = src.split('\n'); lines.splice(3, 0, '  ' + fix);
+  const r2 = await build(lines.join('\n'));
+  ok(r2.ok && !suggestionsOf(r2).some((x) => x.code === 'W_ROOM_UNREACHABLE'), `sugestão aplicada resolve o acesso: ${fix}`);
+  ok(suggestionsOf(results['casa-terrea.arch']).length === 0, 'casa: sem sugestões');
+}
+{ // verificação: programa de necessidades
+  const casa = results['casa-terrea.arch'];
+  const tpl = checkBrief(casa, JSON.stringify(BRIEF_TEMPLATE));
+  ok(tpl.errors.length === 0 && tpl.check.total > 5, 'programa modelo é válido');
+  const brief = { rooms: 9, roomsInclude: [{ concept: 'bedroom', count: { min: 3 }, windows: { min: 1 } }, { concept: 'bathroom', count: { min: 2 } }], totalAreaM2: { min: 70, max: 90, source: 'cerca de 80 m²' }, roomDimensions: [{ room: 'suite', widthMm: { min: 3500, source: 'suíte com 3,5 m' } }] };
+  const ok1 = checkBrief(casa, JSON.stringify(brief));
+  ok(ok1.check.ok && ok1.check.satisfied === ok1.check.total, `casa atende o programa: ${ok1.check.satisfied}/${ok1.check.total}`);
+  ok(ok1.check.measures && ok1.check.measures[0].pass && /suite|Suíte/.test(ok1.check.measures[0].what + JSON.stringify(ok1.check.measures[0])), 'medida de largura da suíte');
+  const bad = checkBrief(casa, JSON.stringify({ ...brief, roomsInclude: [{ concept: 'bedroom', count: { min: 4 } }] }));
+  ok(!bad.check.ok && bad.check.violations.some((v) => /bedroom/.test(v.message)), 'programa não atendido: falta quarto');
+  ok(/✗/.test(briefHtml(bad)), 'programa: falha exibida');
+  ok(/JSON inválido/.test(checkBrief(casa, '{ rooms: 3').errors[0]), 'programa: JSON inválido');
+  ok(/fora do formato/.test(checkBrief(casa, '{"adjacency": []}').errors[0]), 'programa: formato inválido explicado (sem exceção)');
+  ok(conceptList().some((c) => c.name === 'bedroom' && c.uses.includes('bedroom')), 'conceitos com usos');
+}
+{ // verificação: impacto de alterações
+  const A = 'plan "T" {\n  let ls = 4000\n  room id=sala at (0,0) size ls x 3500 label "Sala" uses living\n  room id=quarto right-of sala align top size 3000x3500 label "Quarto" uses bedroom\n  walls from rooms exterior 200 partition 100\n  door on sala.bottom at 1000 from start width 900 swing into sala\n  door between sala and quarto at 1000 from start width 800 swing into quarto\n  window on sala.top width 1500\n  window on quarto.top width 1200\n}';
+  const B = A.replace('let ls = 4000', 'let ls = 4600').replace('quarto.top width 1200', 'quarto.top width 1500');
+  const rb = await build(B);
+  const res = impactOf(A, Arch.makeVirtualWorld({}), rb);
+  ok(res.impact.ok && res.impact.lets[0].name === 'ls' && res.impact.totals.area_m2.delta === 2.1, 'impacto: let alterado e +2,1 m²');
+  ok(res.impact.changed.some((c) => c.id === 'quarto' && c.change === 'moved') && res.impact.changed.some((c) => c.id === 'window_2' && c.root === 'edited'), 'impacto: o que mudou e por quê');
+  const html = impactHtml(res, (id) => rb.lineOfAnyId(id));
+  ok(/\+2,1 m²/.test(html) && /redimensionado/.test(html) && /Circulação/.test(html) && /data-line="3"/.test(html), 'impacto: resumo em pt-BR com links');
+  const broken = await build(B.replace('walls from rooms', 'wallz from rooms'));
+  ok(broken.ok === false, 'versão com erro não vai para o impacto (aba pede planta sem erros)');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

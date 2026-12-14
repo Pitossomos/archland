@@ -154,6 +154,26 @@ export class Editor {
     this.cursorChanged();
   }
 
+  /** Insere `text` numa linha nova depois de `line`, com a mesma indentação (desfazível com Ctrl+Z). */
+  insertLineAfter(line, text) {
+    const lines = this.ta.value.split('\n');
+    line = Math.max(1, Math.min(line, lines.length));
+    let end = 0; // fim da linha `line` (antes do seu \n)
+    for (let i = 0; i < line - 1; i++) end += lines[i].length + 1;
+    end += lines[line - 1].length;
+    const indent = (lines[line - 1].match(/^[ \t]*/) || [''])[0];
+    const add = '\n' + indent + text;
+    this.ta.focus({ preventScroll: true });
+    this.ta.setSelectionRange(end, end);
+    let done = false;
+    try { done = document.execCommand('insertText', false, add); } catch (e) { done = false; }
+    if (!done) {
+      this.ta.setRangeText(add, end, end, 'end');
+      this.ta.dispatchEvent(new Event('input'));
+    }
+    this.goTo(line + 1);
+  }
+
   insert(text) {
     const { selectionStart: s, selectionEnd: e } = this.ta;
     this.ta.setRangeText(text, s, e, 'end');

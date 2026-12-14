@@ -259,6 +259,10 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
     src,
     world,
     lineOf: (offset) => at(offset).line,
+    /** Linha do import (no arquivo principal) por onde chega um módulo, ou 1. */
+    importLineOf: (file) => importLine.get(topModule(file, parents)) || 1,
+    /** Linha de um id em qualquer pavimento (o primeiro que o desenha). */
+    lineOfAnyId: (id) => { for (const p of pages) { const l = p.lineOfId(id); if (l) return l; } return 0; },
     instanceLine,
     ms: (globalThis.performance || Date).now() - t0,
   };
