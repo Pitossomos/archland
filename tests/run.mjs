@@ -7,11 +7,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Arch, compilePlan, joinPath, lineIndex, importSpecs, buildWorld, topModule } from '../js/app/engine.js';
-import { renderData } from '../js/app/panels.js';
+import { renderData, renderDiagnostics } from '../js/app/panels.js';
+const renderDiagHtml = (diags) => { const el = { innerHTML: '' }; renderDiagnostics(el, diags); return el.innerHTML; };
 import {
   dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, parseCsv, toCsvBr, zipStore, crc32, printDocument, svgPaperSize, playgroundUrl,
 } from '../js/app/exports.js';
 import { decodeShare } from '../js/app/storage.js';
+import { wordAt, completionsAt, mdToHtml, hoverAt, signatureAt, definitionAt, applyEdits, renameAt, quickFixesAt, formatSource, repairSource, finishSource, changesHtml, explainHtml } from '../js/app/assist.js';
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -342,6 +344,92 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const cross = impactOf(s8, b8, plain);
   ok(cross.impact.ok && cross.diff && cross.diff.ok && cross.diff.circulation.length > 0, 'impacto: circulação compara mesmo com imports diferentes');
   ok(r8.ok, '08 compila');
+}
+
+{ // assistência: autocompletar
+  ok(wordAt('  room id=a size lar', 20).prefix === 'lar' && wordAt('  door right-o', 14).prefix === 'right-o' && wordAt('x = 3 ', 6).prefix === '', 'prefixo da palavra');
+  const s1 = 'plan "x" {\n  ro\n}';
+  const c1 = completionsAt(s1, s1.indexOf('ro') + 2);
+  ok(c1.items[0].label === 'room' && c1.from === s1.indexOf('ro') && c1.items.every((i) => i.label.toLowerCase().includes('ro')), `completar "ro": ${c1.items.slice(0, 3).map((i) => i.label)}`);
+  const s2 = 'plan "x" {\n  let largura = 3000\n  room id=sala at (0,0) size lar';
+  const c2 = completionsAt(s2, s2.length);
+  ok(c2.items.some((i) => i.label === 'largura' && i.kind === 'variable'), 'completar variável em expressão');
+  const s3 = 'plan "x" {\n  room id=sala at (0,0) size 3000x3000 label "A"\n  door on ';
+  ok(completionsAt(s3, s3.length).items.some((i) => i.label === 'sala'), 'completar: ids depois de "on"');
+  const s4 = 'plan "x" {\n  room id=a at (0,0) size 3000x3000 label "A"\n  furniture ba';
+  ok(completionsAt(s4, s4.length).items.some((i) => i.label === 'basin' && i.kind === 'enum'), 'completar: peças de mobiliário');
+  const full = (w) => completionsAt(`plan "x" {\n  ${w}`, `plan "x" {\n  ${w}`.length).items.map((i) => i.label);
+  ok(full('room').length === 0 && full('wall').join() === 'wall,walls', 'completar: nome já completo some, salvo se houver outros');
+}
+{ // assistência: documentação, assinatura, definição
+  const s8 = read('08-script.arch');
+  const h = hoverAt(s8, s8.indexOf('room at') + 1);
+  ok(h && /<pre><code>room \[at/.test(h.html) && /<li>/.test(h.html), 'hover: documentação da palavra-chave');
+  const hv = hoverAt(s8, s8.indexOf('vao(5)') + 1);
+  ok(hv && /let vao\(n\)/.test(hv.html) && hv.span.start === s8.indexOf('vao(5)'), 'hover: variável com faixa');
+  ok(mdToHtml('a <b> `x<y>`\n\n- um\n- dois\n\n```arch\nroom <x>\n```') === '<p>a &lt;b&gt; <code>x&lt;y&gt;</code></p><ul><li>um</li><li>dois</li></ul><pre><code>room &lt;x&gt;</code></pre>', 'markdown escapado');
+  const sg = signatureAt(s8, s8.indexOf('quiosque(2400)') + 9);
+  ok(sg && /component quiosque\(<strong>lado<\/strong>\)/.test(sg.html), `assinatura de componente: ${sg && sg.html}`);
+  const sm = signatureAt('plan "x" {\n  let a = min(1, 2)\n}', 'plan "x" {\n  let a = min(1, '.length);
+  ok(sm && sm.active === 1 && /min\(a, <strong>b<\/strong>/.test(sm.html), 'assinatura: 2º parâmetro em destaque');
+  const def = definitionAt(s8, s8.indexOf('vao(5)') + 1);
+  ok(def && s8.slice(def.start, def.end) === 'vao' && def.start === s8.indexOf('let vao') + 4, 'definição de let');
+  const casa = read('casa-terrea.arch');
+  const di = definitionAt(casa, casa.indexOf('suite.top') + 1);
+  ok(di && casa.slice(di.start - 3, di.end) === 'id=suite', 'definição de id de cômodo');
+  ok(definitionAt(casa, casa.indexOf('room') + 1) === null, 'definição: palavra-chave não tem');
+}
+{ // assistência: renomear com conferência
+  const s8 = read('08-script.arch');
+  const r8 = results['08-script.arch'];
+  const rn = renameAt(s8, s8.indexOf('largura_wc, 2200') + 1, 'largura_banho', r8.world);
+  ok(rn.text && rn.count === 3 && !/largura_wc/.test(rn.text) && rn.from === 'largura_wc', `renomear let: ${rn.count} ocorrências`);
+  // o compilador não renomeia usos dentro de texto interpolado ("{area(…, vao(2))}"): recusado
+  ok(/quebraria/.test(renameAt(s8, s8.indexOf('vao(5)') + 1, 'modulo_vao', r8.world).error || ''), 'renomear que esquece uso em texto interpolado é recusado');
+  const after = await build(rn.text);
+  ok(after.ok && after.pages.map((p) => p.svg.length).join() === r8.pages.map((p) => p.svg.length).join(), 'renomear mantém o desenho');
+  const comp = renameAt(s8, s8.indexOf('quiosque(lado)') + 1, 'kiosk', r8.world);
+  ok(comp.error && /quebraria/.test(comp.error), 'renomear componente que quebraria a planta é recusado');
+  ok(/inválido/.test(renameAt(s8, s8.indexOf('vao(5)') + 1, '2x', r8.world).error), 'renomear: nome inválido');
+  ok(/Nada para renomear/.test(renameAt(s8, s8.indexOf('room at') + 1, 'x', r8.world).error), 'renomear: nada sob o cursor');
+  let threw = false;
+  try { applyEdits('abcdef', [{ span: { start: 1, end: 4 }, newText: 'X' }, { span: { start: 3, end: 5 }, newText: 'Y' }]); } catch (e) { threw = true; }
+  ok(threw && applyEdits('abcdef', [{ span: { start: 4, end: 6 }, newText: 'Z' }, { span: { start: 0, end: 1 }, newText: 'A' }]) === 'AbcdZ', 'aplicar edições (e recusar sobrepostas)');
+}
+{ // assistência: correções rápidas e diagnósticos
+  const bad = 'plan "x" {\n  room id=a at (0,0) size 3000x3000 label "A"\n  rom id=b right-of a size 3000x3000 label "B"\n}';
+  const fx = quickFixesAt(bad, bad.indexOf('rom ') + 1);
+  ok(fx.length && /room/.test(fx[0].title) && fx[0].code === 'E_PARSE', `correção rápida: ${fx.map((f) => f.title)}`);
+  const fixed = applyEdits(bad, fx[0].edits);
+  ok((await build(fixed)).ok, 'correção aplicada compila');
+  ok(quickFixesAt(bad, 0).length === 0, 'sem correção fora do erro');
+  const rb = await build(bad);
+  const d = rb.diagnostics.find((x) => x.code === 'E_PARSE');
+  ok(d && d.fixes.length && d.fixes[0].edits[0].span.start === bad.indexOf('rom '), 'diagnóstico traz a correção do compilador');
+  const html = renderDiagHtml(rb.diagnostics);
+  ok(/data-fix="0:0"/.test(html) && /Explicação do código/.test(html), 'painel: botão Corrigir e explicação');
+  const ex = explainHtml('W_ROOM_UNREACHABLE');
+  ok(/Causa:/.test(ex) && /Correção:/.test(ex) && /<pre><code>/.test(ex) && explainHtml('NAO_EXISTE') === '', 'explicação do catálogo');
+}
+{ // assistência: formatador, repair e finish
+  const casa = read('casa-terrea.arch');
+  const f = formatSource(casa);
+  ok(f.text && formatSource(f.text).text === f.text && (f.text.match(/#/g) || []).length === (casa.match(/#/g) || []).length, 'formatador: idempotente e mantém comentários');
+  const rf = await build(f.text);
+  const noSpan = (svg) => svg.replace(/ data-span="[^"]*"/g, '');
+  ok(rf.ok && noSpan(rf.pages[0].svg) === noSpan(results['casa-terrea.arch'].pages[0].svg), 'formatador: mesmo desenho');
+  ok(/formatador/.test(formatSource('plan "x" {\n  rom\n}').error || ''), 'formatador: recusa código com erro de sintaxe');
+  const rp = repairSource(casa);
+  ok(rp.changed && rp.changes[0].kind === 'moved' && (await build(rp.source)).ok, `repair: ${rp.changes.length} mudança(s) e compila`);
+  ok(/movido de \(/.test(changesHtml(rp)) && /Não resolvido/.test(changesHtml(rp)), 'repair: resumo');
+  const plain = 'plan "x" {\n  room id=a at (0,0) size 4000x3000 label "Sala" uses living\n  room id=b right-of a align top size 3000x3000 label "Quarto" uses bedroom\n  walls from rooms exterior 200 partition 100\n  door on a.left at 1000 from start width 900\n}';
+  const fu = finishSource(plain, { only: 'furnish' });
+  ok(fu.changed && fu.changes.every((c) => c.stage === 'furnish') && /furniture bed in b/.test(fu.source), 'finish: mobiliário');
+  const sh = finishSource(plain, { only: 'sheet' });
+  ok(sh.changed && /paper A4/.test(sh.source) && !/furniture/.test(sh.source) && (await build(sh.source)).ok, 'finish: folha');
+  const s8 = read('08-script.arch');
+  const f8 = finishSource(s8, { only: 'sheet', world: results['08-script.arch'].world });
+  ok(!f8.unresolved.some((u) => /does not compile/.test(u.reason)), 'finish com imports usa o mundo dos módulos');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

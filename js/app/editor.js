@@ -73,6 +73,7 @@ export class Editor {
     this.onCursor = onCursor || (() => {});
     this.marks = new Map(); // linha → 'err' | 'warn'
     this.flashLine = 0;
+    this.keyHook = null; // (e) => true quando a assistência (autocompletar etc.) tratou a tecla
     this.ta.addEventListener('input', () => { this.render(); this.onChange(this.value); });
     this.ta.addEventListener('scroll', () => this.syncScroll());
     this.ta.addEventListener('keydown', (e) => this.keydown(e, onSave, onRun));
@@ -174,6 +175,42 @@ export class Editor {
     this.goTo(line + 1);
   }
 
+  /** Troca o trecho [start, end) por `text` como uma edição desfazível (Ctrl+Z). */
+  replaceRange(start, end, text) {
+    this.ta.focus({ preventScroll: true });
+    this.ta.setSelectionRange(start, end);
+    let done = false;
+    try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
+    if (!done) {
+      this.ta.setRangeText(text, start, end, 'end');
+      this.ta.dispatchEvent(new Event('input'));
+    }
+  }
+
+  /** Troca o texto todo, mexendo só no trecho que mudou (uma edição desfazível, sem pular a rolagem). */
+  applyText(text) {
+    const old = this.ta.value;
+    if (old === text) return;
+    let a = 0;
+    while (a < old.length && a < text.length && old[a] === text[a]) a++;
+    let b = 0;
+    while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+    const top = this.ta.scrollTop;
+    const left = this.ta.scrollLeft;
+    this.replaceRange(a, old.length - b, text.slice(a, text.length - b));
+    this.ta.scrollTop = top;
+    this.ta.scrollLeft = left;
+    this.syncScroll();
+  }
+
+  /** Seleciona [start, end), rolando até lá e destacando a linha. */
+  selectRange(start, end) {
+    const line = this.ta.value.slice(0, start).split('\n').length;
+    this.goTo(line);
+    this.ta.setSelectionRange(start, end);
+    this.cursorChanged();
+  }
+
   insert(text) {
     const { selectionStart: s, selectionEnd: e } = this.ta;
     this.ta.setRangeText(text, s, e, 'end');
@@ -182,6 +219,7 @@ export class Editor {
 
   keydown(e, onSave, onRun) {
     const ta = this.ta;
+    if (this.keyHook && this.keyHook(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); onSave && onSave(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); onRun && onRun(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === '/') {
@@ -255,7 +293,6 @@ export class Editor {
       depth = Math.max(0, depth + opens - closes);
       return line;
     });
-    this.ta.value = out.join('\n');
-    this.ta.dispatchEvent(new Event('input'));
+    this.applyText(out.join('\n'));
   }
 }

@@ -7,7 +7,17 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 
 - **Código à esquerda, desenho à direita**, recompilando enquanto você digita.
 - Clique num elemento do desenho para ir à linha do código; erros e avisos marcados nas linhas, com o
-  código do erro, as dicas e a correção sugerida pelo compilador.
+  código do erro, as dicas, a explicação do catálogo oficial e o botão *Corrigir* quando o compilador
+  traz a correção.
+- **Assistência de edição** com os serviços de linguagem do compilador:
+  - autocompletar ao digitar ou com `Ctrl+Espaço`, com a documentação de cada item;
+  - documentação ao parar o mouse sobre palavras-chave e variáveis;
+  - assinatura de funções e componentes ao abrir parênteses;
+  - ir à definição (`F12` ou `Ctrl+clique`, inclusive de `id=`);
+  - renomear (`F2`), conferindo que a planta continua compilando;
+  - correções rápidas (`Ctrl+.`);
+  - formatador oficial (`Shift+Alt+F`);
+  - em *⋯*, reparar mobiliário (`repair`) e completar mobiliário e folha (`finish`), com confirmação.
 - Plantas com vários pavimentos (`level`): uma página por pavimento.
 - `import` de bibliotecas `.arch` (do site ou salvas no navegador).
 - Abas **Dados** (`describe` oficial: áreas, esquadrias, quantitativos, áreas externas, zonas, lote e
@@ -115,10 +125,6 @@ em `result.levels`.
 
 ## Próximos passos
 
-Recursos avançados do compilador oficial, em issue própria:
-
-- Assistência de edição: autocompletar, hover, definição, renomear, correções rápidas e formatador (#4).
-
 Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: quantitativos com vínculo SINAPI,
 parâmetros urbanísticos, geração automática de plantas e projetos complementares.
 
@@ -129,6 +135,11 @@ parâmetros urbanísticos, geração automática de plantas e projetos complemen
 - Verificação: o compilador não tem perfil de norma brasileira (NBR, código de obras, plano diretor); os
   perfis estrangeiros são consultivos e servem só de referência. A checagem de parâmetros urbanísticos
   locais fica para um módulo próprio.
+- Renomear: o compilador renomeia variáveis, parâmetros e componentes, mas não ids de cômodos, e deixa
+  de fora usos em `place` de componente e em textos interpolados (`"{…}"`); nesses casos o site recusa a
+  troca, que quebraria a planta. `repair` vale só para arquivos sem `import`.
+- Os textos dos serviços de linguagem (documentação, correções, motivos do repair/finish) vêm do
+  compilador, em inglês.
 - Programa de necessidades: os conceitos de ambiente casam rótulos em português pelo uso declarado
   (`uses`); alguns, como suíte, só reconhecem rótulos em inglês.
 - PDF: o `toPdf` oficial depende de bibliotecas do Node (pdfkit e fontes), então o site imprime o SVG

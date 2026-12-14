@@ -50,7 +50,11 @@
           <button id="btn-restore">Restaurar exemplo original</button>
           <button id="btn-delete">Excluir arquivo salvo</button>
           <hr>
-          <button id="btn-format">Normalizar indentação</button>
+          <div class="menu-head">Código (compilador oficial)</div>
+          <button id="btn-format" title="Formatador oficial; com erro de sintaxe, só reindenta (Shift+Alt+F)">Formatar código</button>
+          <button id="btn-repair" title="Afasta móveis e louças sobrepostos ou que bloqueiam portas (repair)">Reparar mobiliário…</button>
+          <button id="btn-finish-furnish" title="Mobília os cômodos vazios conforme o uso (finish furnish)">Completar mobiliário…</button>
+          <button id="btn-finish-sheet" title="Papel, escala, cotas, quadro de áreas, legenda e carimbo (finish sheet)">Completar folha…</button>
           <hr>
           <button id="btn-playground" title="Abre este código no playground oficial (playground.archlang.uk)">Abrir no playground oficial ↗</button>
         </div>
@@ -124,6 +128,14 @@
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="assist-dialog" class="assist-dialog" aria-labelledby="assist-dialog-title">
+    <form method="dialog">
+      <h3 id="assist-dialog-title"></h3>
+      <div id="assist-dialog-body" class="assist-dialog-body"></div>
+      <div class="assist-dialog-actions"><button value="cancel">Cancelar</button> <button value="ok" id="assist-dialog-ok" class="primary">Aplicar</button></div>
+    </form>
+  </dialog>
 
   <noscript>Este site precisa de JavaScript habilitado.</noscript>
   <script type="module" src="js/app/main.js"></script>

@@ -1,4 +1,5 @@
 // Painéis de Dados (describe oficial) e Diagnósticos.
+import { explainHtml } from './assist.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const fmt = (v, d = 2) => (v == null || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }));
@@ -206,7 +207,7 @@ export function renderDiagnostics(el, diags) {
     return;
   }
   let h = '<ul class="diag-list">';
-  for (const d of diags) {
+  diags.forEach((d, i) => {
     const where = d.file ? `${d.file}:${d.fileLine}` : `L${d.line}:${d.col || 1}`;
     h += `<li data-line="${d.line || 0}" data-col="${d.col || 0}" title="${esc(SEV_PT[d.severity] || d.severity)}">`;
     h += `<span class="sev ${esc(d.severity)}">${d.severity === 'error' ? '!' : '▲'}</span>`;
@@ -214,7 +215,13 @@ export function renderDiagnostics(el, diags) {
     h += `<span><span class="code">${esc(d.code)}</span> — ${esc(d.message)}`;
     for (const hint of d.hints || []) h += `<br><span class="hint">${esc(hint)}</span>`;
     if (d.fix) h += `<details class="fix"><summary>Como corrigir</summary>${esc(d.fix)}</details>`;
+    const ex = explainHtml(d.code);
+    if (ex) h += `<details class="fix explain"><summary>Explicação do código (catálogo oficial)</summary>${ex}</details>`;
+    (d.fixes || []).forEach((f, j) => {
+      const safe = f.applicability === 'machine-applicable';
+      h += `<br><button class="small" data-fix="${i}:${j}" title="${safe ? 'Correção segura do compilador' : 'Correção sugerida: confira o resultado'}">Corrigir: ${esc(f.title)}</button>${safe ? '' : ' <span class="hint">(confira)</span>'}`;
+    });
     h += '</span></li>';
-  }
+  });
   el.innerHTML = h + '</ul>';
 }

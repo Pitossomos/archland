@@ -51,6 +51,12 @@ export function renderHelp(el, compiler = {}) {
 <code>@chanmeng666/archlang</code>${ver} (licença MIT), incluído no site: tudo roda no seu navegador, sem servidor.</p>
 <p><strong>Atalhos:</strong> <code>Ctrl+Enter</code> compila · <code>Ctrl+S</code> salva no navegador · <code>Ctrl+/</code> comenta · <code>Tab</code>/<code>Shift+Tab</code> indenta.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
+<p><strong>Assistência de edição</strong> (serviços de linguagem do compilador oficial): <code>Ctrl+Espaço</code> sugere (também aparece ao digitar; <code>Enter</code>/<code>Tab</code> aceita) ·
+parar o mouse sobre uma palavra-chave ou variável mostra a documentação · ao abrir parênteses de função ou componente aparece a assinatura ·
+<code>F12</code> ou <code>Ctrl+clique</code> vai à definição (também de <code>id=</code>) · <code>F2</code> renomeia variável, parâmetro ou componente ·
+<code>Ctrl+.</code> lista as correções do compilador para o trecho · <code>Shift+Alt+F</code> formata.
+Em <em>⋯</em>: formatar, reparar mobiliário (<code>repair</code>) e completar mobiliário e folha (<code>finish</code>), sempre com confirmação e desfazíveis com <code>Ctrl+Z</code>.
+Na aba Diagnósticos, cada código tem a explicação do catálogo oficial e, quando houver, o botão <em>Corrigir</em>.</p>
 <p><strong>Vistas e exportações:</strong> acima do desenho, escolha Planta, Isométrica ou Axonométrica e ligue a sobreposição de circulação.
 Em <em>Exportar</em>: SVG, PNG, PDF (impressão na folha e escala do <code>paper</code>/<code>scale</code>), DXF para CAD, TXT, quadros de áreas e de esquadrias,
 quantitativos (CSV em pt-BR), Plan JSON e o modelo completo. <em>⋯ → Abrir no playground oficial</em> leva o arquivo atual ao playground.</p>
