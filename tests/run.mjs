@@ -13,7 +13,7 @@ import {
   dxfOf, asciiOf, planJsonOf, takeoffCsvBr, roomsCsv, openingsCsv, parseCsv, toCsvBr, zipStore, crc32, printDocument, svgPaperSize, playgroundUrl,
 } from '../js/app/exports.js';
 import { decodeShare } from '../js/app/storage.js';
-import { wordAt, completionsAt, mdToHtml, hoverAt, signatureAt, definitionAt, applyEdits, renameAt, quickFixesAt, formatSource, repairSource, finishSource, changesHtml, explainHtml } from '../js/app/assist.js';
+import { wordAt, wordTail, contextAt, signatureHtml, completionsAt, mdToHtml, hoverAt, signatureAt, definitionAt, applyEdits, renameAt, quickFixesAt, formatSource, repairSource, finishSource, changesHtml, explainHtml } from '../js/app/assist.js';
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -361,6 +361,17 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const full = (w) => completionsAt(`plan "x" {\n  ${w}`, `plan "x" {\n  ${w}`.length).items.map((i) => i.label);
   ok(full('room').length === 0 && full('wall').join() === 'wall,walls', 'completar: nome já completo some, salvo se houver outros');
 }
+{ // assistência: contexto (comentário, texto, interpolação) e fim da palavra
+  const line = '  room label "Quarto #2 {area(a, b)}" # ajustar com';
+  ok(contextAt(line, line.indexOf('Quarto')) === 'string' && contextAt(line, line.indexOf('area') + 2) === 'code' && contextAt(line, line.indexOf('#2') + 1) === 'string' && contextAt(line, line.length) === 'comment' && contextAt(line, 4) === 'code', 'contexto de código, texto e comentário');
+  ok(completionsAt(line, line.length).items.length === 0, 'sem sugestões em comentário');
+  ok(completionsAt('  label "ro', 11).items.length === 0, 'sem sugestões dentro de texto');
+  ok(wordTail('rom id=a', 2) === 'm' && wordTail('right-of x', 3) === 'ht-of', 'fim da palavra à direita do cursor');
+  ok(signatureHtml('f(a = min(1, 2), b)', 1) === 'f(a = min(1, 2), <strong>b</strong>)' && signatureHtml('f(a = min(1, 2), b)', 0) === 'f(<strong>a = min(1, 2)</strong>, b)', 'assinatura com parênteses aninhados');
+  const idsrc = 'plan "x" {\n  room at (0,0) size 3000x3000 label "Quarto #2" id=q2\n  door on q2.left at center width 900\n}';
+  const dq = definitionAt(idsrc, idsrc.indexOf('q2.left') + 1);
+  ok(dq && idsrc.slice(dq.start, dq.end) === 'q2', 'definição de id depois de texto com #');
+}
 { // assistência: documentação, assinatura, definição
   const s8 = read('08-script.arch');
   const h = hoverAt(s8, s8.indexOf('room at') + 1);
@@ -391,6 +402,12 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const comp = renameAt(s8, s8.indexOf('quiosque(lado)') + 1, 'kiosk', r8.world);
   ok(comp.error && /quebraria/.test(comp.error), 'renomear componente que quebraria a planta é recusado');
   ok(/inválido/.test(renameAt(s8, s8.indexOf('vao(5)') + 1, '2x', r8.world).error), 'renomear: nome inválido');
+  // nome já usado (parâmetro de função) seria capturado e mudaria o cálculo: recusado
+  const cap = 'plan "x" {\n  let w = 1000\n  let f(n) = n + w\n  let lado = f(2000)\n  room id=a at (0,0) size lado x 3000 label "A"\n}';
+  ok(/já é usado/.test(renameAt(cap, cap.indexOf('w = 1000'), 'n').error || ''), 'renomear para nome já usado é recusado');
+  const okCap = renameAt(cap, cap.indexOf('w = 1000'), 'base');
+  ok(okCap.text && okCap.count === 2, 'renomear para nome livre funciona');
+  ok(renameAt('plan "x" {\n  let w = 1000\n  room id=a at (0,0) size w x 3000 label "n"\n}', 'plan "x" {\n  let '.length, 'n').text, 'nome igual a texto de rótulo não bloqueia');
   ok(/Nada para renomear/.test(renameAt(s8, s8.indexOf('room at') + 1, 'x', r8.world).error), 'renomear: nada sob o cursor');
   let threw = false;
   try { applyEdits('abcdef', [{ span: { start: 1, end: 4 }, newText: 'X' }, { span: { start: 3, end: 5 }, newText: 'Y' }]); } catch (e) { threw = true; }

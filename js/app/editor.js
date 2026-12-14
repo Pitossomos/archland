@@ -74,6 +74,7 @@ export class Editor {
     this.marks = new Map(); // linha → 'err' | 'warn'
     this.flashLine = 0;
     this.keyHook = null; // (e) => true quando a assistência (autocompletar etc.) tratou a tecla
+    this.programmatic = false; // true durante edições feitas pelo site (não abre o autocompletar)
     this.ta.addEventListener('input', () => { this.render(); this.onChange(this.value); });
     this.ta.addEventListener('scroll', () => this.syncScroll());
     this.ta.addEventListener('keydown', (e) => this.keydown(e, onSave, onRun));
@@ -163,15 +164,7 @@ export class Editor {
     for (let i = 0; i < line - 1; i++) end += lines[i].length + 1;
     end += lines[line - 1].length;
     const indent = (lines[line - 1].match(/^[ \t]*/) || [''])[0];
-    const add = '\n' + indent + text;
-    this.ta.focus({ preventScroll: true });
-    this.ta.setSelectionRange(end, end);
-    let done = false;
-    try { done = document.execCommand('insertText', false, add); } catch (e) { done = false; }
-    if (!done) {
-      this.ta.setRangeText(add, end, end, 'end');
-      this.ta.dispatchEvent(new Event('input'));
-    }
+    this.replaceRange(end, end, '\n' + indent + text);
     this.goTo(line + 1);
   }
 
@@ -179,11 +172,16 @@ export class Editor {
   replaceRange(start, end, text) {
     this.ta.focus({ preventScroll: true });
     this.ta.setSelectionRange(start, end);
-    let done = false;
-    try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
-    if (!done) {
-      this.ta.setRangeText(text, start, end, 'end');
-      this.ta.dispatchEvent(new Event('input'));
+    this.programmatic = true;
+    try {
+      let done = false;
+      try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
+      if (!done) {
+        this.ta.setRangeText(text, start, end, 'end');
+        this.ta.dispatchEvent(new Event('input'));
+      }
+    } finally {
+      this.programmatic = false;
     }
   }
 

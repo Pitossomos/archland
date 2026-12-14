@@ -517,7 +517,7 @@ async function codeTool(kind) {
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok' || !can) return;
     if (editor.value !== src) { toast('O código mudou com o diálogo aberto: nada foi aplicado.'); return; }
-    assist.applyText(res.source, `${title}: ${res.changes.length} mudança(s) aplicada(s). Ctrl+Z desfaz.`);
+    assist.applyText(res.source, `${title}: ${(res.changes || []).length} mudança(s) aplicada(s). Ctrl+Z desfaz.`);
   };
   dlg.showModal();
 }

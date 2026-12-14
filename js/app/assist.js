@@ -19,6 +19,33 @@ export function wordAt(src, offset) {
   return { from: offset - prefix.length, prefix };
 }
 
+/** Resto da palavra depois de `offset` (para trocar a palavra inteira ao aceitar uma sugestão). */
+export function wordTail(src, offset) {
+  return /^(?:[\wÀ-ɏ]|-(?=[A-Za-z]))*/.exec(src.slice(offset, offset + 80))[0];
+}
+
+/**
+ * Onde `offset` cai na linha: 'code', 'comment' (depois de #) ou 'string' (dentro de "…", fora de
+ * uma interpolação {…}, que é código).
+ */
+export function contextAt(src, offset) {
+  const ls = src.lastIndexOf('\n', offset - 1) + 1;
+  let inStr = false;
+  let depth = 0;
+  for (let i = ls; i < offset; i++) {
+    const c = src[i];
+    if (inStr && depth > 0) {
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+    } else if (inStr) {
+      if (c === '"') inStr = false;
+      else if (c === '{') depth = 1;
+    } else if (c === '#') return 'comment';
+    else if (c === '"') { inStr = true; depth = 0; }
+  }
+  return inStr && depth === 0 ? 'string' : 'code';
+}
+
 /** Palavra que contém `offset` (para definição e hover de ids). */
 export function wordAround(src, offset) {
   const left = /[\wÀ-ɏ]*$/.exec(src.slice(Math.max(0, offset - 80), offset))[0];
@@ -34,6 +61,8 @@ export function wordAround(src, offset) {
  */
 export function completionsAt(src, offset, max = 80) {
   const { from, prefix } = wordAt(src, offset);
+  // comentário ou texto: nada a sugerir
+  if (contextAt(src, offset) !== 'code') return { from, to: offset, prefix, items: [] };
   let list;
   try { list = Arch.completion(src, offset) || []; } catch (e) { list = []; }
   const p = prefix.toLowerCase();
@@ -91,17 +120,32 @@ export function signatureAt(src, offset) {
   if (!s || !s.label) return null;
   const label = String(s.label);
   const active = s.activeParameter ?? 0;
+  return { html: signatureHtml(label, active), label, active, params: s.params || [] };
+}
+
+/** Assinatura em HTML com o parâmetro `active` em negrito (respeita parênteses aninhados). */
+export function signatureHtml(label, active) {
+  // lista de parâmetros: do 1º "(" ao seu par, separando nas vírgulas de nível 0
   const open = label.indexOf('(');
-  const close = label.indexOf(')', open);
   let html = esc(label);
-  if (open >= 0 && close > open) {
-    const parts = label.slice(open + 1, close).split(/,\s*/);
-    if (parts[active] !== undefined) {
-      parts[active] = `<strong>${esc(parts[active])}</strong>`;
-      html = esc(label.slice(0, open + 1)) + parts.map((p, i) => (i === active ? p : esc(p))).join(', ') + esc(label.slice(close));
+  if (open >= 0) {
+    const cuts = [open + 1];
+    let depth = 0;
+    let close = -1;
+    for (let i = open + 1; i < label.length && close < 0; i++) {
+      const c = label[i];
+      if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) { if (depth === 0) close = i; else depth--; }
+      else if (c === ',' && depth === 0) cuts.push(i + 1);
+    }
+    if (close > open && active < cuts.length) {
+      const a = cuts[active];
+      const b = active + 1 < cuts.length ? cuts[active + 1] - 1 : close;
+      const lead = /^\s*/.exec(label.slice(a, b))[0].length;
+      html = `${esc(label.slice(0, a + lead))}<strong>${esc(label.slice(a + lead, b))}</strong>${esc(label.slice(b))}`;
     }
   }
-  return { html, label, active, params: s.params || [] };
+  return html;
 }
 
 /**
@@ -118,9 +162,7 @@ export function definitionAt(src, offset) {
   const re = new RegExp(`\\bid\\s*=\\s*(${w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\wÀ-ɏ])`, 'g');
   const hits = [];
   for (const m of src.matchAll(re)) {
-    const lineStart = src.lastIndexOf('\n', m.index) + 1;
-    const before = src.slice(lineStart, m.index);
-    if (before.includes('#') || (before.match(/"/g) || []).length % 2) continue; // comentário ou texto
+    if (contextAt(src, m.index) !== 'code') continue; // em comentário ou texto
     const start = m.index + m[0].length - m[1].length;
     hits.push({ start, end: start + m[1].length });
   }
@@ -142,8 +184,13 @@ export function applyEdits(src, edits) {
   return out;
 }
 
-const errorsOf = (src, world) => {
-  try { return Arch.compile(src, world ? { world } : {}).errors.length; } catch (e) { return Infinity; }
+const compileOf = (src, world) => {
+  try {
+    const r = Arch.compile(src, world ? { world } : {});
+    return { errors: r.errors.length, drawing: r.pages ? r.pages.map((p) => p.svg).join('\f') : r.svg || '' };
+  } catch (e) {
+    return { errors: Infinity, drawing: '' };
+  }
 };
 
 /**
@@ -159,10 +206,21 @@ export function renameAt(src, offset, newName, world) {
     return { error: 'Nada para renomear aqui. O compilador renomeia variáveis (let), parâmetros e componentes; ids de cômodos ainda não.' };
   }
   const from = src.slice(edits[0].span.start, edits[0].span.end);
+  if (newName === from) return { error: 'O nome é o mesmo.' };
+  // um nome que já existe no arquivo pode ser capturado (ex.: parâmetro de uma função) e mudar o cálculo
+  const word = new RegExp(`(^|[^\\wÀ-ɏ])${newName}(?![\\wÀ-ɏ])`, 'g');
+  for (const m of src.matchAll(word)) {
+    if (contextAt(src, m.index + m[1].length) === 'code') return { error: `“${newName}” já é usado neste arquivo: escolha outro nome.` };
+  }
   let text;
   try { text = applyEdits(src, edits); } catch (e) { return { error: 'O compilador devolveu edições sobrepostas.' }; }
-  if (errorsOf(text, world) > errorsOf(src, world)) {
+  const a = compileOf(src, world);
+  const b = compileOf(text, world);
+  if (b.errors > a.errors) {
     return { error: `Renomear “${from}” quebraria a planta: o compilador não encontrou todos os usos. Renomeie à mão.` };
+  }
+  if (a.errors === 0 && b.drawing !== a.drawing) {
+    return { error: `Renomear “${from}” mudaria o desenho: o compilador não encontrou todos os usos. Renomeie à mão.` };
   }
   return { text, count: edits.length, from };
 }
@@ -364,8 +422,19 @@ export class EditorAssist {
         this.renderMenu();
         return true;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.accept(); return true; }
       if (e.key === 'Escape') { e.preventDefault(); this.close(); return true; }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        const it = this.menu.items[this.menu.sel];
+        // Ctrl+Enter compila; Shift/Alt+Enter e o nome já digitado por inteiro seguem para o editor
+        if (mod || e.shiftKey || e.altKey || (this.menu.kind === 'complete' && it && it.label === this.menu.prefix)) {
+          this.close();
+          return false;
+        }
+        e.preventDefault();
+        this.accept();
+        return true;
+      }
+      if (/^Arrow(Left|Right)$|^Home$|^End$/.test(e.key)) this.close(); // o cursor sai da palavra
     }
     if (e.key === 'Escape' && (!this.sig.hidden || !this.tip.hidden)) { this.hideSig(); this.hideTip(); return true; }
     if (mod && (e.key === ' ' || e.code === 'Space')) { e.preventDefault(); this.complete(true); return true; }
@@ -379,6 +448,7 @@ export class EditorAssist {
 
   onInput(e) {
     this.hideTip();
+    if (this.ed.programmatic) { this.close(); return; } // edições do próprio site (correções, formatar…)
     const typed = e.inputType === 'insertText' && typeof e.data === 'string' && e.data.length === 1 ? e.data : '';
     const caret = this.ta.selectionStart;
     const collapsed = caret === this.ta.selectionEnd;
@@ -386,7 +456,7 @@ export class EditorAssist {
       if (collapsed && wordAt(this.ta.value, caret).prefix) this.complete(false);
       else this.close();
     } else if (this.menu) this.close();
-    else if (typed && collapsed && /[A-Za-z_À-ɏ]/.test(typed)) this.complete(false);
+    else if (typed && collapsed && /[A-Za-z_À-ɏ]/.test(typed) && contextAt(this.ta.value, caret) === 'code') this.complete(false);
     if (typed === '(' || typed === ',') this.updateSig(true);
     else if (typed === ')') this.hideSig();
     else if (!this.sig.hidden) this.updateSig();
@@ -450,8 +520,10 @@ export class EditorAssist {
     if (!it) return;
     if (m.kind === 'complete') {
       const caret = this.ta.selectionStart;
-      const text = it.kind === 'function' ? `${it.label}(` : it.label;
-      this.ed.replaceRange(m.from, caret, text);
+      if (caret !== this.ta.selectionEnd || wordAt(this.ta.value, caret).from !== m.from) return; // o cursor saiu da palavra
+      const tail = wordTail(this.ta.value, caret);
+      const text = it.kind === 'function' && this.ta.value[caret + tail.length] !== '(' ? `${it.label}(` : it.label;
+      this.ed.replaceRange(m.from, caret + tail.length, text);
       if (it.kind === 'function') this.updateSig(true);
     } else {
       this.applyText(applyEdits(this.ta.value, it.edits), `Correção aplicada: ${it.title}`);
