@@ -2,7 +2,7 @@
 #
 # paper A4|A3|A2|A1|A0 [landscape|portrait]  scale 1:N [hidden] (sem scale = ajuste automático)
 # title { project "…" drawn_by "…" date "…" number "…" revision "…" } | title hidden
-# schedule rooms [net] | openings [sizes] | outdoor   legend [all]   notes "…" "…"
+# schedule rooms [net] / schedule openings [sizes] / schedule outdoor   legend [all]   notes "…" "…"
 # sheet text { chave "texto" … } — traduz os textos fixos da folha (aqui para português)
 # accTitle / accDescr — título e descrição acessíveis do SVG
 
@@ -22,7 +22,8 @@ plan "Folha — Apartamento tipo" {
     number "ARQ-01/05"
     revision "R00"
   }
-  schedule rooms net openings sizes
+  schedule rooms net
+  schedule openings sizes
   legend
   notes "Cotas em milímetros; áreas em m²." "Área útil (net) descontada a espessura das paredes." "Conferir medidas no local antes da execução."
 
@@ -34,15 +35,16 @@ plan "Folha — Apartamento tipo" {
     hand "MÃO"  left "esq."  right "dir."  exterior "externa"  window "janela"  legend "LEGENDA"
     notes "NOTAS"  net "útil"  up "SOBE"  down "DESCE"  not_to_scale "SEM ESCALA"  decimal ","
     poche "alvenaria"  hinged "giro"  sliding "correr"  casement "maxim-ar"  fixed "fixa"  double "2 folhas"
+    floor "piso"  area_basis "Áreas úteis, sem paredes (* contorno)"
   }
 
   room id=sala at (0,0) size 4200x5500 label "Estar / Jantar" uses living dining
-  room id=cozinha right-of sala size 2700x3000 align top label "Cozinha" uses kitchen floor tile
-  room id=servico below cozinha size 2700x1300 align left label "A. Serviço" uses laundry floor tile
-  room id=circ below servico size 2700x1200 align left label "Circ." uses hall
-  room id=q1 right-of cozinha size 3000x3200 align top label "Quarto 1" uses bedroom
-  room id=banho below q1 size 3000x2300 align left label "Banho" uses bath floor tile
-  room id=q2 below sala size 4200x3000 align left label "Quarto 2" uses bedroom
+  room id=cozinha right-of sala align top size 2700x3000 label "Cozinha" uses kitchen floor tile
+  room id=servico below cozinha align left size 2700x1300 label "A. Serviço" uses utility floor tile
+  room id=circ below servico align left size 2700x1200 label "Circ." uses hall
+  room id=q1 right-of cozinha align top size 3000x3200 label "Quarto 1" uses bedroom
+  room id=banho below q1 align left size 3000x2300 label "Banho" uses bath floor tile
+  room id=q2 below sala align left size 4200x3000 label "Quarto 2" uses bedroom
   walls from rooms exterior 150 partition 100 { open between sala and circ }
   door id=entrada on circ.bottom at center width 900 swing into circ
   door between cozinha and servico at center width 800 sliding
@@ -52,12 +54,11 @@ plan "Folha — Apartamento tipo" {
   door between q1 and banho at 900 from start width 800 swing into q1
   window sliding on sala.left width 2400 sill 600
   window on cozinha.top width 1200 sill 1100
-  window on servico.right width 600 sill 1500
   window sliding on q1.top width 1500
   window on banho.right width 600 sill 1600
   window sliding on q2.left width 1500
 
-  furniture sofa in sala anchor top-right flush inset 100 rotate 90
+  furniture sofa in sala anchor top-right flush inset 100 rotate 90 size 2000x850
   furniture dining_table at (1700,4100) size 1400x800
   furniture double_bed in q2 anchor right flush
   furniture bed in q1 anchor top-right flush

@@ -6,7 +6,7 @@
 #   against <cômodo>.<borda> [offset <mm>] [side left|right]
 #   against wall <id|categoria> [segment n|containing <id>|north…] [offset <mm>] [in <cômodo>]
 # e cláusulas: size LxP, label "…", rotate <graus>, facing <id>, mirror, clear front|sides <mm>.
-# Categorias catalogadas têm tamanho e símbolo; outras exigem size e viram retângulo rotulado.
+# Categorias catalogadas têm símbolo (muitas têm tamanho padrão); outras exigem size e viram retângulo rotulado.
 
 plan "Mobiliário — catálogo e posicionamento" {
   units mm
@@ -14,12 +14,12 @@ plan "Mobiliário — catálogo e posicionamento" {
   legend all
 
   room id=estar at (0,0) size 6000x4500 label "Estar" uses living
-  room id=cozinha right-of estar size 4000x4500 label "Cozinha" uses kitchen floor tile
-  room id=quarto below estar size 4500x4000 align left label "Quarto" uses bedroom
-  room id=banho right-of quarto size 2500x4000 label "Banho" uses bath floor tile
-  room id=escrit right-of banho size 3000x4000 label "Escritório" uses office
-  room id=quintal below quarto size 10000x3500 align left label "Quintal" uses terrace floor paving
-  walls from rooms exterior 200 partition 100 { except quintal }
+  room id=cozinha right-of estar align top size 4000x4500 label "Cozinha" uses kitchen floor tile
+  room id=quarto below estar align left size 4500x4000 label "Quarto" uses bedroom
+  room id=banho right-of quarto align top size 2500x4000 label "Banho" uses bath floor tile
+  room id=escrit right-of banho align top size 3000x4000 label "Escritório" uses office
+  walls from rooms exterior 200 partition 100
+  outdoor patio at (0,8500) size 10000x3500 label "Quintal"
   door between estar and cozinha at center width 900 swing into cozinha
   door between estar and quarto at 3800 from start width 800 swing into quarto
   door between quarto and banho at 3000 from start width 700 swing into banho
@@ -31,14 +31,14 @@ plan "Mobiliário — catálogo e posicionamento" {
   door on estar.left at 3200 from start width 1000 swing into estar
 
   # estar: âncoras e rotação
-  furniture sofa in estar anchor bottom flush inset 300
-  furniture armchair in estar anchor left inset 300 rotate 90
+  furniture sofa in estar anchor bottom flush inset 300 size 2200x900
+  furniture armchair in estar anchor left inset 300 size 800x800 rotate 90
   furniture side_table in estar centered
   furniture tv_unit against estar.top offset 3000
   furniture rug at (3000,2000) size 2400x1400
-  furniture plant in estar anchor top-left flush
+  furniture plant in estar anchor top-left flush size 500x500
   furniture floor_lamp in estar anchor top-right flush
-  furniture piano in estar anchor bottom-right flush inset 100 rotate 270
+  furniture piano in estar anchor bottom-right flush inset 100 size 1500x600 rotate 270
 
   # cozinha: bancada contínua encostada na parede, com offsets
   furniture counter against cozinha.top offset 600 size 1200x600
@@ -62,15 +62,15 @@ plan "Mobiliário — catálogo e posicionamento" {
   furniture bidet against banho.bottom offset 1400
 
   # escritório: mesa encostada numa parede por id/segmento, cadeira de frente para a mesa
-  furniture id=mesa desk against escrit.left offset 2000
-  furniture chair at (8100,6500) facing mesa
+  furniture id=mesa desk against escrit.left offset 2000 size 1400x700
+  furniture chair at (7900,6250) size 500x500 facing mesa
   furniture bookshelf against escrit.top offset 1500 size 2000x350
   furniture filing_cabinet in escrit anchor bottom-right flush mirror
 
-  # quintal: externos e itens não catalogados (precisam de size e viram retângulo rotulado)
-  furniture car at (3200,10100)
-  furniture bench in quintal anchor bottom flush size 1800x450
-  furniture grill at (8000,10000) size 900x600 label "Churrasqueira"
-  furniture planter at (6500,11500) size 3000x500 label "Floreira"
-  furniture picnic_table in quintal anchor right inset 600
+  # quintal (área externa): itens por coordenada; os não catalogados precisam de size e viram retângulo rotulado
+  furniture car at (1000,9200) size 4500x1800
+  furniture bench at (6000,11300) size 1800x450
+  furniture bbq at (8600,9000) size 900x600
+  furniture composteira at (9000,11200) size 600x600 label "Composteira"
+  furniture picnic_table at (6200,9400)
 }

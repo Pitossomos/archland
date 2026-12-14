@@ -1,19 +1,10 @@
 // Editor leve: <textarea> transparente sobre um <pre> com realce de sintaxe,
 // numeração de linhas e marcação de erros/avisos por linha.
-import { STATEMENT_KEYWORDS } from '../archlang/parser.js';
+import { STATEMENT_KEYWORDS, CLAUSE_WORDS, BUILTINS as BUILTIN_LIST } from './language.js';
 
-const KEYWORDS = new Set(STATEMENT_KEYWORDS.concat(['else', 'in', 'as', 'from', 'then']));
-const WORDS = new Set([
-  'at', 'size', 'label', 'uses', 'floor', 'thickness', 'material', 'status', 'retaining', 'between', 'and', 'around',
-  'on', 'width', 'hinge', 'swing', 'slide', 'open', 'head', 'sill', 'against', 'anchor', 'centered', 'flush', 'inset',
-  'offset', 'rotate', 'facing', 'mirror', 'clear', 'dir', 'up', 'down', 'radius', 'arc', 'close', 'polygon', 'circle',
-  'right-of', 'left-of', 'below', 'above', 'align', 'gap', 'exterior', 'partition', 'except', 'into', 'inward',
-  'outward', 'center', 'start', 'end', 'axis', 'corner', 'flight', 'landing', 'winders', 'overhang', 'rail', 'look',
-  'faces', 'diameter', 'auto', 'text', 'net', 'sizes', 'rooms', 'openings', 'outdoor', 'all', 'hidden', 'landscape',
-  'portrait', 'segment', 'containing', 'side', 'boundary', 'street', 'hemisphere', 'ground', 'terrain', 'tri',
-  'cw', 'ccw', 'major', 'hard', 'soft', 'advisory', 'equal', 'min', 'stacked', 'fixed', 'levels', 'slab', 'near',
-]);
-const BUILTINS = new Set(['min', 'max', 'abs', 'sqrt', 'floor', 'ceil', 'round', 'len', 'str', 'true', 'false']);
+const KEYWORDS = new Set([...STATEMENT_KEYWORDS, 'else', 'in', 'as', 'from']);
+const WORDS = new Set(CLAUSE_WORDS);
+const BUILTINS = new Set(BUILTIN_LIST);
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

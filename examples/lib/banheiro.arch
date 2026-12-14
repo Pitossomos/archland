@@ -1,18 +1,29 @@
 # Biblioteca: banheiro padrão parametrizável (usado por 08-script.arch)
+#
+#   import "lib/banheiro.arch": banheiro, armario
+#   place banheiro(1800, 2200) as wc1 at (x, y)
+#   armario(x, y)
+#
+# Um módulo é um plan comum: só os componentes são exportados (os let ficam locais).
 # Componentes desenham no próprio referencial (origem no canto superior esquerdo);
 # `place … at (x,y) rotate … mirror …` posiciona cada instância.
+plan "Biblioteca — banheiro" {
+  units mm
 
-component banheiro(largura, profundidade) {
-  room id=b at (0,0) size (largura)x(profundidade) label "Banho" uses bath floor tile
-  wall exterior thickness 150 around [b]
-  door on b.bottom at 500 from start width 700 swing into b
-  furniture wc against b.top offset 450
-  furniture basin against b.right offset 600
-  furniture shower in b anchor top-right flush
+  component banheiro(largura, profundidade) {
+    room id=b at (0,0) size largura x profundidade label "Banho" uses bath floor tile
+    wall exterior thickness 150 around [b]
+    door on b.bottom at 600 from start width 700 swing into b
+    furniture wc against b.top offset 450
+    furniture basin against b.right offset 600
+    furniture shower in b anchor top-right flush
+  }
+
+  # chamada direta (macro): desenha nas coordenadas de quem chama
+  component armario(x, y) {
+    furniture wardrobe at (x, y) size 1600x600
+  }
+
+  # desenho de conferência quando o arquivo é aberto sozinho
+  place banheiro(1800, 2200) as amostra at (0,0)
 }
-
-component armario {
-  furniture wardrobe at (1200, 500) size 1600x600 label "Armário"
-}
-
-let padrao_largura = 1800

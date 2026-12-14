@@ -1,4 +1,6 @@
-// Visualizador SVG com pan/zoom, enquadrar e clique-para-código (data-line).
+// Visualizador SVG com pan/zoom, enquadrar e clique-para-código.
+// O compilador oficial anota cada elemento (annotate: true) com data-span="início:fim"
+// (posição no código), data-arch-id, data-arch-kind e data-arch-label; aqui viram data-line.
 
 export class Viewer {
   constructor({ viewer, stage, empty, tooltip, info, onPick }) {
@@ -11,13 +13,18 @@ export class Viewer {
     this.k = 1; this.x = 0; this.y = 0;
     this.svgW = 0; this.svgH = 0;
     this.fitted = true;
+    this.stale = false;
     this.pointers = new Map();
     this.bind();
     new ResizeObserver(() => { if (this.fitted) this.fit(); }).observe(this.el);
   }
 
-  /** Mostra um SVG; preserva o enquadramento se `keepView` e o tamanho não mudou muito. */
-  show(svgText, { keepView = false } = {}) {
+  /**
+   * Mostra um SVG; preserva o enquadramento se `keepView` e o tamanho não mudou muito.
+   * `lineOf(offset)` converte a posição de data-span em linha; `instanceLine(id)` devolve a
+   * linha do `place` quando o elemento vem de um componente importado (posição de outro arquivo).
+   */
+  show(svgText, { keepView = false, lineOf = null, instanceLine = () => 0 } = {}) {
     if (!svgText) {
       this.stage.innerHTML = '';
       this.empty.hidden = false;
@@ -29,6 +36,15 @@ export class Viewer {
     this.stage.innerHTML = svgText;
     const svg = this.stage.querySelector('svg');
     if (!svg) return;
+    if (lineOf) {
+      for (const n of svg.querySelectorAll('[data-span]')) {
+        const id = n.getAttribute('data-arch-id') || '';
+        const line = instanceLine(id) || lineOf(parseInt(n.getAttribute('data-span'), 10) || 0);
+        n.setAttribute('data-line', line);
+        if (id) n.setAttribute('data-id', id);
+        n.setAttribute('data-kind', n.getAttribute('data-arch-kind') || '');
+      }
+    }
     const vb = svg.viewBox.baseVal;
     // tamanho de tela base: 1 px = (largura do viewBox / 1200)
     const baseW = 1200;
@@ -148,7 +164,18 @@ export class Viewer {
     });
   }
 
+  /**
+   * Desenho desatualizado: o código tem erros e o desenho é o da última compilação válida,
+   * então as linhas anotadas podem não bater mais com o código; o clique-para-código fica desligado.
+   */
+  setStale(stale) {
+    this.stale = !!stale;
+    this.stage.classList.toggle('stale', this.stale);
+    if (this.stale) this.tooltip.hidden = true;
+  }
+
   target(e) {
+    if (this.stale) return null;
     const t = document.elementFromPoint(e.clientX, e.clientY);
     return t && t.closest ? t.closest('[data-line]') : null;
   }
@@ -159,7 +186,9 @@ export class Viewer {
     const r = this.el.getBoundingClientRect();
     const kind = g.getAttribute('data-kind') || '';
     const id = g.getAttribute('data-id') || '';
-    this.tooltip.textContent = `${KIND_PT[kind] || kind}${id ? ' · ' + id : ''} — linha ${g.getAttribute('data-line')}`;
+    const label = g.getAttribute('data-arch-label') || '';
+    const name = label && label !== id && label !== kind ? ` “${label}”` : '';
+    this.tooltip.textContent = `${KIND_PT[kind] || kind}${id ? ' · ' + id : ''}${name} — linha ${g.getAttribute('data-line')}`;
     this.tooltip.style.left = `${e.clientX - r.left + 12}px`;
     this.tooltip.style.top = `${e.clientY - r.top + 12}px`;
     this.tooltip.hidden = false;
@@ -185,6 +214,7 @@ export class Viewer {
   /** Destaca os elementos de uma linha do código. */
   highlightLine(line) {
     for (const n of this.stage.querySelectorAll('.hl')) n.classList.remove('hl');
+    if (this.stale) return 0;
     const nodes = this.stage.querySelectorAll(`[data-line="${line}"]`);
     for (const n of nodes) n.classList.add('hl');
     return nodes.length;
@@ -195,4 +225,5 @@ const KIND_PT = {
   room: 'cômodo', wall: 'parede', door: 'porta', window: 'janela', opening: 'vão', furniture: 'móvel', dim: 'cota',
   column: 'pilar', stair: 'escada', elevator: 'elevador', escalator: 'escada rolante', roof: 'cobertura', void: 'vazio',
   outdoor: 'área externa', fence: 'cerca', section: 'corte', route: 'rota', site: 'lote', axis: 'eixo', zone: 'zona',
+  keep: 'restrição', title: 'carimbo', schedule: 'quadro', legend: 'legenda', notes: 'notas', axes: 'eixos',
 };

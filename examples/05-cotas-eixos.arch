@@ -19,10 +19,10 @@ plan "Cotas, eixos e restrições" {
   }
 
   room id=a at (0,0) size 5000x4500 label "Sala A" uses office
-  room id=b right-of a size 5000x4500 label "Sala B" uses office
-  room id=c right-of b size 5000x4500 label "Sala C" uses office
-  room id=d below a size 15000x4500 align left label "Salão" uses meeting
-  walls from rooms exterior 250 partition 120
+  room id=b right-of a align top size 5000x4500 label "Sala B" uses office
+  room id=c right-of b align top size 5000x4500 label "Sala C" uses office
+  room id=d below a align left size 15000x4500 label "Salão" uses office
+  walls from rooms exterior 250 partition 120 { except rot }
   door between a and d at center width 900 swing into a
   door between b and d at center width 900 swing into b
   door between c and d at center width 900 swing into c
@@ -31,12 +31,12 @@ plan "Cotas, eixos e restrições" {
   window on b.top at center width 2000
   window on c.top at center width 2000
 
-  # pilares nos cruzamentos dos eixos (referências axis.N e axis.L)
+  # pilares 30x30 centrados nos cruzamentos dos eixos (at = canto superior esquerdo)
   for i in 0..3 {
-    column at (i * 5000, 9000) size 300x300
+    column at (i * 5000 - 150, 9000 - 150) size 300x300
   }
-  column at (axis.2, axis.B) size 300x300
-  column at (axis.3, axis.B) size 300x300
+  column id=p2 at (axis.2 - 150, axis.B - 150) size 300x300
+  column id=p3 at (axis.3 - 150, axis.B - 150) size 300x300
 
   # cotas manuais
   dim (0,7600) -> (15000,7600) text "15,00 m entre eixos extremos"
@@ -46,7 +46,8 @@ plan "Cotas, eixos e restrições" {
 
   # cômodo circular cotado por raio e diâmetro
   room id=rot circle at (20000,6000) radius 2000 label "Rotunda" at (20000,5000) uses hall
-  wall id=parede_rot exterior thickness 200 around [rot]
+  wall id=parede_rot exterior thickness 200 { (18000,6000) arc (22000,6000) radius 2000 arc (18000,6000) radius 2000 }
+  door on parede_rot at 25% width 900 swing inward
   dim diameter rot offset 600
 
   # parede curva cotada pelo raio
@@ -57,6 +58,6 @@ plan "Cotas, eixos e restrições" {
   keep equal width a b c
   keep align a.top b.top c.top
   keep min clear d 4000
-  keep on axis 2 b.left
+  keep on axis 2 p2
   keep offset c.right from a.left 15000 advisory
 }

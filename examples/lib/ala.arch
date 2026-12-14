@@ -1,15 +1,19 @@
 # Biblioteca: ala de quartos importada inteira com `import "lib/ala.arch" as ala`
+# (o arquivo todo vira um componente sem parâmetros; os ajustes do plan são ignorados).
 # Dentro de laços os cômodos não têm id: portas e janelas são posicionadas por
 # coordenada (a parede mais próxima recebe a abertura).
-let n = 3
-let w = 3200
-let d = 3500
-for i in 0..n {
-  room at (i * w, 0) size (w)x(d) label "Quarto {i + 1}" uses bedroom
-  window at (i * w + w / 2, 0) width 1200
-  furniture bed at (i * w + w / 2, 1100)
-  door at (i * w + w / 2, d) width 800 swing out
+plan "Biblioteca — ala de quartos" {
+  units mm
+  let n = 3
+  let w = 3200
+  let d = 3500
+  for i in 0..n {
+    room at (i * w, 0) size w x d label "Quarto {i + 1}" uses bedroom
+    window at (i * w + w / 2, 0) width 1200
+    furniture bed at (i * w + w / 2 - 450, 300)
+    door at (i * w + w / 2, d) width 800 swing out
+  }
+  room id=corredor at (0, d) size (n * w) x 1200 label "Corredor" uses circulation
+  walls from rooms exterior 200 partition 100
+  door on corredor.left at center width 800 swing into corredor
 }
-room id=corredor at (0, d) size (n * w)x1200 label "Corredor" uses circulation
-walls from rooms exterior 200 partition 100
-door on corredor.left at center width 900 swing into corredor

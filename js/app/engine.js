@@ -1,0 +1,215 @@
+// Ponte entre a aplicação e o compilador oficial ArchLang (vendor/archlang).
+// Funciona no navegador e no Node (testes): o acesso a arquivos é injetado.
+import * as Arch from '../../vendor/archlang/index.js';
+
+export { Arch };
+
+/** Versão do compilador incluído (vendor/archlang/VERSION.json). */
+export const COMPILER = { name: '@chanmeng666/archlang', version: null };
+
+// ---------------------------------------------------------------- caminhos e imports
+
+/** Junta e normaliza caminhos POSIX relativos ("lib/../a.arch" → "a.arch"). */
+export function joinPath(dir, rel) {
+  const parts = (dir ? dir + '/' : '').concat(rel).split('/');
+  const out = [];
+  for (const p of parts) {
+    if (!p || p === '.') continue;
+    if (p === '..' && out.length && out[out.length - 1] !== '..') out.pop();
+    else out.push(p);
+  }
+  return out.join('/');
+}
+const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+
+/** Caminhos citados em `import "…"` (ignora linhas comentadas). */
+export function importSpecs(src) {
+  const out = [];
+  for (const m of src.matchAll(/^[ \t]*import[ \t]+"([^"\n]+)"/gm)) out.push(m[1]);
+  return out;
+}
+
+/**
+ * Lê recursivamente os módulos importados e devolve o "World" que o compilador consulta.
+ * As chaves seguem a canonicalização do compilador: cada import é relativo ao arquivo
+ * que o escreve, e o arquivo principal está na raiz.
+ * @param {string} src código do arquivo principal
+ * @param {(path: string) => Promise<string|null>} fetchModule lê um módulo pelo caminho canônico
+ */
+export async function buildWorld(src, fetchModule) {
+  const files = {};
+  const parents = {}; // módulo → quem o importou primeiro ('' = arquivo principal)
+  const queue = importSpecs(src).map((s) => [joinPath('', s), '']);
+  const seen = new Set();
+  while (queue.length) {
+    const [p, from] = queue.shift();
+    if (seen.has(p)) continue;
+    seen.add(p);
+    parents[p] = from;
+    if (p.startsWith('../') || !p.endsWith('.arch')) continue; // fora da raiz: o compilador acusa
+    let text = null;
+    try { text = await fetchModule(p); } catch (e) { text = null; }
+    if (text == null) continue;
+    files[p] = text;
+    for (const s of importSpecs(text)) queue.push([joinPath(dirOf(p), s), p]);
+  }
+  return { files, parents, world: Arch.makeVirtualWorld(files) };
+}
+
+/** Sobe pela cadeia de imports até o módulo importado diretamente pelo arquivo principal. */
+export function topModule(file, parents) {
+  let f = file;
+  for (let i = 0; i < 64 && parents[f]; i++) f = parents[f];
+  return f;
+}
+
+// ---------------------------------------------------------------- posições no código
+
+/** Índice de linhas de um texto: offset (índice JS) → {line, col}, ambos a partir de 1. */
+export function lineIndex(src) {
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src.charCodeAt(i) === 10) starts.push(i + 1);
+  return (offset) => {
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
+    }
+    return { line: lo + 1, col: offset - starts[lo] + 1 };
+  };
+}
+
+/** Percorre o corpo do AST (níveis, zonas, laços, condicionais, componentes). */
+function walk(nodes, fn) {
+  for (const n of nodes || []) {
+    if (!n || typeof n !== 'object') continue;
+    fn(n);
+    for (const k of ['body', 'then', 'else', 'children', 'rooms']) if (Array.isArray(n[k])) walk(n[k], fn);
+  }
+}
+
+/**
+ * Linha do `place` para elementos que vêm de outro arquivo (componente importado):
+ * o desenho traz posições do módulo, então o clique leva à linha do `place` no arquivo
+ * principal. O id é resolvido segmento a segmento (`w.b.r`: instância `w` de um componente
+ * local que posiciona `b`, importado), pois os aliases dentro de componentes são relativos.
+ * Devolve 0 quando o elemento é do próprio arquivo (vale a posição de data-span).
+ * @returns {(id: string) => number}
+ */
+export function instanceResolver(ast) {
+  if (!ast) return () => 0;
+  const imported = new Set();
+  for (const imp of ast.imports || []) {
+    if (imp.wholeAs) imported.add(imp.wholeAs);
+    for (const it of imp.items || []) imported.add(it.alias || it.name);
+  }
+  const placesOf = (body) => {
+    const m = new Map();
+    walk(body, (n) => { if (n.kind === 'place' && n.alias && !m.has(n.alias)) m.set(n.alias, n); });
+    return m;
+  };
+  const comps = ast.components instanceof Map ? ast.components : new Map(Object.entries(ast.components || {}));
+  const compPlaces = new Map([...comps].map(([name, c]) => [name, placesOf(c && c.body)]));
+  // componentes chamados como macro (sem `place`) não criam prefixo: seus `place` internos
+  // aparecem em qualquer nível do id
+  const inline = new Map();
+  for (const m of compPlaces.values()) for (const [a, n] of m) if (!inline.has(a)) inline.set(a, n);
+  const top = placesOf(ast.body);
+  return (id) => {
+    const segs = String(id || '').split('.');
+    let scope = top;
+    for (let i = 0; i < segs.length - 1; i++) { // o último segmento é o próprio elemento
+      const n = scope.get(segs[i]) || inline.get(segs[i]);
+      if (!n) return 0;
+      if (imported.has(n.name)) return n.line;
+      scope = compPlaces.get(n.name);
+      if (!scope) return 0;
+    }
+    return 0;
+  };
+}
+
+// ---------------------------------------------------------------- compilação
+
+/**
+ * Compila um arquivo com o compilador oficial e reúne o que a interface usa.
+ * @param {string} src
+ * @param {{ fetchModule?: (p: string) => Promise<string|null> }} [opts]
+ */
+export async function compilePlan(src, { fetchModule = async () => null } = {}) {
+  const t0 = (globalThis.performance || Date).now();
+  const { files, parents, world } = await buildWorld(src, fetchModule);
+  // onError: 'svg' devolve um cartão de erro desenhado quando a planta não compila
+  const res = Arch.compile(src, { annotate: true, world, onError: 'svg' });
+  const ok = res.errors.length === 0;
+  let model = null;
+  let describeError = '';
+  if (ok) {
+    try {
+      model = Arch.describe(src, { world, facts: ['quantities'] });
+    } catch (e) {
+      console.error(e);
+      describeError = String((e && e.message) || e);
+    }
+  }
+  const at = lineIndex(src);
+  const instanceLine = instanceResolver(res.ast);
+  // chave canônica ("./lib/a.arch" → "lib/a.arch"), como o compilador informa em `file`
+  const importLine = new Map((res.ast?.imports || []).map((i) => [joinPath('', i.spec), i.line]));
+
+  const diagnostics = res.diagnostics.map((d) => {
+    let j;
+    try { j = Arch.diagnosticToJson(src, d); } catch (e) { j = { ...d }; }
+    const out = {
+      severity: d.severity,
+      code: d.code || '',
+      message: d.message,
+      hints: d.hints || [],
+      fix: j.fix || '',
+      level: d.level,
+      file: j.file || null,
+      line: j.line || 1,
+      col: j.col || 1,
+    };
+    if (out.file) {
+      // diagnóstico dentro de um módulo importado: aponta para a linha do import
+      out.fileLine = out.line;
+      out.line = importLine.get(topModule(out.file, parents)) || 1;
+      out.col = 1;
+    } else if (d.span) {
+      const end = at(d.span.end);
+      out.endLine = end.line;
+    }
+    return out;
+  });
+
+  const levels = model && Array.isArray(model.levels) ? model.levels : null;
+  const pages = !ok ? []
+    : res.pages ? res.pages.map((p) => ({ level: p.level, name: p.name || '', svg: p.svg }))
+      : res.svg ? [{ level: null, name: '', svg: res.svg }] : [];
+
+  return {
+    ok,
+    errorSvg: ok ? '' : res.svg || '',
+    title: res.ast?.name || model?.plan || '',
+    pages,
+    levels,
+    model,
+    describeError,
+    ast: res.ast || null,
+    diagnostics,
+    files,
+    lineOf: (offset) => at(offset).line,
+    instanceLine,
+    ms: (globalThis.performance || Date).now() - t0,
+  };
+}
+
+/** Lê vendor/archlang/VERSION.json (no navegador) para mostrar a versão do compilador. */
+export async function loadCompilerVersion(fetchText) {
+  try {
+    const v = JSON.parse(await fetchText('vendor/archlang/VERSION.json'));
+    COMPILER.version = v.version;
+  } catch (e) { /* opcional */ }
+  return COMPILER;
+}

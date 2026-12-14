@@ -1,0 +1,19 @@
+{
+  "name": "@chanmeng666/archlang",
+  "version": "1.74.0",
+  "license": "MIT",
+  "files": {
+    "chunk-5B2CI75A.js": "bda33148c3cd7a167677a6f9ab2ca4ed0cb614127c3fab01a3fca9701f8b0418",
+    "chunk-EBXASI2E.js": "af11d1ed0e4758c0ce6f00155e26de97e32f36f02894f6dc84ebfbb889799a51",
+    "chunk-M6LSCFCH.js": "8f12df5a5a68710819a18123cd959f835c743f15054f9e51c1ab4437fec8758a",
+    "chunk-NUIYK3KI.js": "145323e5b256c6d2782a6e929d360887d5a1793819ad158f8e0c6f77ff40d48a",
+    "chunk-U4QYBXTS.js": "7d79be69194dcc0fc37750042db59e6d566ca9fd1048b889b44f1ccf9c7b4b49",
+    "chunk-UOBHHQEY.js": "3128959fa2f15e715ebde42db42d29eb3cb27f921c8eee64ecb20a1eb2404dae",
+    "chunk-YLXFPVNT.js": "985420d0c7407358c095173a9925dcbd39d157d1db5d41c9203fc45672d5cc67",
+    "chunk-YRGWKZSY.js": "aeb32e54a94ef44f456dd1555d8c7692774676a8a878a534926f7f44f6a7d1ba",
+    "chunk-ZFOCFRTJ.js": "2b00e059c6f4901024ab81ed3b59e55c7b7741d65230af5177ca78ddc957e23e",
+    "chunk-ZRADPK7N.js": "d5db342f89880daebe6602dae5c450b47120aee79b8a3b28e68974e49264b127",
+    "index.js": "fa8fb1ed15e8e130aaed89e5bb427a9819eb40b79eaffc54e344493a09a6db7f",
+    "share.js": "cdbf7820f1b6a54102b67eb5a680acdcdea0e78c32ab1db0444624eb529c7152"
+  }
+}

@@ -1,9 +1,9 @@
 // Archland — aplicação: liga editor, compilador, visualizador, painéis e área de trabalho.
-import { compile, loadModules, VERSION } from '../archlang/index.js';
+import { Arch, compilePlan, loadCompilerVersion, COMPILER } from './engine.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
 import { Workspace, encodeShare, decodeShare } from './storage.js';
-import { renderData, renderDiagnostics, stripModel, roomsCsv, fmt } from './panels.js';
+import { renderData, renderDiagnostics, roomsCsv, fmt } from './panels.js';
 import { renderHelp } from './help.js';
 import { MODULES } from '../modules/registry.js';
 
@@ -16,6 +16,7 @@ const state = {
   result: null,
   page: 0,
   compileSeq: 0,
+  lastGood: null,     // último resultado sem erros do arquivo aberto (desenho mantido enquanto há erros)
   remoteCache: new Map(),
 };
 
@@ -27,11 +28,11 @@ plan "Minha planta" {
   north up
 
   room id=sala at (0,0) size 4000x3500 label "Sala" uses living
-  room id=quarto right-of sala size 3000x3500 label "Quarto" uses bedroom
+  room id=quarto right-of sala align top size 3000x3500 label "Quarto" uses bedroom
   walls from rooms exterior 200 partition 100
 
-  door on sala.bottom at center width 900 swing into sala
-  door between sala and quarto at center width 800 swing into quarto
+  door on sala.bottom at 1000 from start width 900 swing into sala
+  door between sala and quarto at 1000 from start width 800 swing into quarto
   window on sala.top width 1500
   window on quarto.top width 1200
 }
@@ -67,8 +68,6 @@ const baseName = () => {
 };
 const isExample = () => state.key && state.key.startsWith('ex:');
 const storeKey = () => (isExample() ? 'examples/' + state.key.slice(3) : state.key ? state.key.slice(3) : null);
-/** Caminho do arquivo aberto para resolver imports relativos. */
-const currentPath = () => (isExample() ? state.key.slice(3) : state.key ? state.key.slice(3) : 'main.arch');
 
 // ---------------------------------------------------------------- editor e visualizador
 const editor = new Editor({
@@ -173,6 +172,7 @@ async function openKey(key) {
   if (text == null) { toast('Arquivo não encontrado.'); return; }
   state.key = key;
   state.page = 0;
+  state.lastGood = null;
   ws.current = key;
   editor.value = text;
   refreshSelect();
@@ -198,9 +198,8 @@ async function runCompile({ fit = false } = {}) {
   const status = $('statusbar');
   let result;
   try {
-    const modules = await loadModules(src, currentPath(), fetchModule);
+    result = await compilePlan(src, { fetchModule });
     if (seq !== state.compileSeq) return;
-    result = compile(src, { modules, path: currentPath() });
   } catch (e) {
     console.error(e);
     status.className = 'statusbar err';
@@ -209,7 +208,9 @@ async function runCompile({ fit = false } = {}) {
   }
   if (seq !== state.compileSeq) return;
   state.result = result;
-  if (state.page >= result.pages.length) state.page = 0;
+  // com erro o compilador não desenha: as páginas (e o pavimento escolhido) são as do último desenho válido
+  const shown = result.ok ? result : state.lastGood;
+  if (state.page >= (shown ? shown.pages.length : 0)) state.page = 0;
 
   // diagnósticos
   const errs = result.diagnostics.filter((d) => d.severity === 'error').length;
@@ -221,36 +222,59 @@ async function runCompile({ fit = false } = {}) {
   badge.textContent = errs || warns;
   badge.className = errs ? 'badge' : 'badge warn';
 
-  // desenho
+  // desenho (com erro, mantém o último desenho válido, marcado como desatualizado)
+  if (result.ok) state.lastGood = result;
   renderLevels();
-  const page = result.pages[state.page];
-  viewer.show(page ? page.svg : null, { keepView: !fit });
+  if (result.ok) showPage({ keepView: !fit });
+  else if (!state.lastGood) viewer.show(result.errorSvg || null);
+  viewer.setStale(!result.ok && !!state.lastGood);
 
   // barra de estado
   const parts = [];
-  if (result.pages.length) parts.push(`${result.pages.length} ${result.pages.length === 1 ? 'página' : 'páginas'}`);
-  if (result.model) parts.push(`${fmt(result.model.totals.floor_area_m2)} m² construídos`);
-  if (errs) parts.push(`${errs} ${errs === 1 ? 'erro' : 'erros'}`);
+  if (result.levels) parts.push(`${result.levels.length} pavimentos`);
+  const area = result.levels
+    ? result.levels.reduce((a, l) => a + ((l.totals || {}).floor_area_m2 || 0), 0)
+    : result.model && result.model.totals && result.model.totals.floor_area_m2;
+  if (result.ok && area) parts.push(`${fmt(area)} m² de cômodos`);
+  if (errs) parts.push(`${errs} ${errs === 1 ? 'erro' : 'erros'}${state.lastGood ? ' (exibindo o último desenho válido)' : ''}`);
   if (warns) parts.push(`${warns} ${warns === 1 ? 'aviso' : 'avisos'}`);
   parts.push(`${Math.round(result.ms || 0)} ms`);
   status.className = 'statusbar ' + (errs ? 'err' : 'ok');
   $('status-text').textContent = (errs ? '✗ ' : '✓ ') + parts.join(' · ');
   if (result.title) document.title = `${result.title} — Archland`;
 
-  if (activeTab() === 'data') renderData($('panel-data'), result);
+  if (activeTab() === 'data') renderDataTab();
   if (activeTab() === 'modules') renderModules();
 }
 
+/** Mostra a página (pavimento) atual no visualizador, com clique-para-código. */
+function showPage({ keepView = true } = {}) {
+  const r = state.result && state.result.ok ? state.result : state.lastGood;
+  const page = r && r.pages[state.page];
+  if (!page) return;
+  viewer.show(page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
+}
+
+/** Linha do código de um elemento pelo id, lida das anotações do desenho exibido. */
+function lineOfId(id) {
+  if (!id) return 0;
+  const n = $('stage').querySelector(`[data-id="${CSS.escape(id)}"]`);
+  return n ? +n.getAttribute('data-line') || 0 : 0;
+}
+const renderDataTab = () => renderData($('panel-data'), state.result, { page: state.page, lineOfId });
+
 function renderLevels() {
   const box = $('levels');
-  const pages = state.result ? state.result.pages : [];
+  const shown = state.result && state.result.ok ? state.result : state.lastGood;
+  const pages = shown ? shown.pages : [];
   if (pages.length <= 1) { box.innerHTML = ''; return; }
   box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}">${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
   for (const b of box.querySelectorAll('button')) {
     b.onclick = () => {
       state.page = +b.dataset.page;
       renderLevels();
-      viewer.show(state.result.pages[state.page].svg, { keepView: true });
+      showPage({ keepView: true });
+      if (activeTab() === 'data') renderDataTab();
     };
   }
 }
@@ -263,7 +287,7 @@ for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => {
     for (const t of document.querySelectorAll('.tab')) { t.classList.toggle('active', t === tab); t.setAttribute('aria-selected', t === tab); }
     for (const p of document.querySelectorAll('.tab-panel')) p.classList.toggle('active', p.id === 'panel-' + tab.dataset.tab);
-    if (tab.dataset.tab === 'data') renderData($('panel-data'), state.result);
+    if (tab.dataset.tab === 'data') renderDataTab();
     if (tab.dataset.tab === 'modules') renderModules();
     if (tab.dataset.tab === 'plan' && viewer.fitted) viewer.fit();
   });
@@ -280,11 +304,11 @@ for (const id of ['panel-data', 'panel-diag']) {
 
 function renderModules() {
   const el = $('panel-modules');
-  let h = '<div class="panel-inner"><h2>Módulos de análise</h2><p class="muted">Funcionalidades que leem o modelo da planta compilada (aba Dados → JSON). A arquitetura já está pronta: cada módulo é um arquivo em <code>js/modules/</code> registrado em <code>registry.js</code>.</p>';
+  let h = '<div class="panel-inner"><h2>Módulos de análise</h2><p class="muted">Funcionalidades que leem o modelo da planta compilada pelo compilador oficial (aba Dados → JSON do <code>describe</code>). Cada módulo é um arquivo em <code>js/modules/</code> registrado em <code>registry.js</code>.</p>';
   for (const m of MODULES) {
     h += `<div class="module"><h3>${escHtml(m.title)} <span class="pill ${m.status === 'planejado' ? 'planned' : ''}">${escHtml(m.status)}</span></h3><div>${escHtml(m.description)}</div>`;
-    if (typeof m.run === 'function' && state.result && state.result.model) {
-      try { h += `<div style="margin-top:8px">${m.run(state.result, { fmt }).html || ''}</div>`; } catch (e) { h += `<div class="muted">Falha: ${escHtml(e.message)}</div>`; }
+    if (typeof m.run === 'function' && state.result && state.result.ok && state.result.model) {
+      try { h += `<div style="margin-top:8px">${m.run(state.result, { fmt, Arch }).html || ''}</div>`; } catch (e) { h += `<div class="muted">Falha: ${escHtml(e.message)}</div>`; }
     }
     h += '</div>';
   }
@@ -379,12 +403,13 @@ for (const b of document.querySelectorAll('[data-export]')) {
 }
 async function exportAs(kind) {
   const r = state.result;
-  if (!r || (!r.pages.length && kind !== 'json')) { toast('Nada para exportar ainda.'); return; }
+  if (!r || !r.ok || !r.pages.length) { toast('Corrija os erros antes de exportar.'); return; }
+  if ((kind === 'json' || kind === 'csv') && !r.model) { toast('O compilador não conseguiu descrever a planta (veja a aba Dados).'); return; }
   const page = r.pages[state.page];
   const suffix = r.pages.length > 1 ? `-pav${page.level}` : '';
   if (kind === 'svg') download(`${baseName()}${suffix}.svg`, page.svg, 'image/svg+xml');
-  else if (kind === 'json') download(`${baseName()}.json`, JSON.stringify(stripModel(r.model), null, 2), 'application/json');
-  else if (kind === 'csv') download(`${baseName()}-comodos.csv`, '﻿' + roomsCsv(r.model), 'text/csv;charset=utf-8');
+  else if (kind === 'json') download(`${baseName()}.json`, JSON.stringify(r.model, null, 2), 'application/json');
+  else if (kind === 'csv') download(`${baseName()}-comodos.csv`, '\ufeff' + roomsCsv(r), 'text/csv;charset=utf-8');
   else if (kind === 'png') {
     const svgEl = new DOMParser().parseFromString(page.svg, 'image/svg+xml').documentElement;
     const vb = svgEl.getAttribute('viewBox').split(/\s+/).map(Number);
@@ -440,7 +465,8 @@ async function exportAs(kind) {
 
 // ---------------------------------------------------------------- início
 async function init() {
-  renderHelp($('panel-help'));
+  await loadCompilerVersion(fetchText);
+  renderHelp($('panel-help'), COMPILER);
   try {
     const idx = JSON.parse(await fetchText('examples/index.json'));
     state.examples = idx.examples || [];
@@ -474,5 +500,5 @@ async function init() {
   }
 }
 
-window.archland = { compile, version: VERSION, state };
+window.archland = { Arch, compilePlan, compiler: COMPILER, state };
 init();

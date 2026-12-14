@@ -1,64 +1,69 @@
-// Referência rápida da linguagem (aba "Referência").
+// Referência rápida da linguagem (aba "Ajuda"), conforme a gramática do compilador oficial.
 
 const ROWS = [
-  ['Estrutura', 'plan "Título" { … }', 'Um plano por arquivo. Unidades em mm; origem no canto superior esquerdo; +y para baixo.'],
+  ['Estrutura', 'plan "Título" { … }', 'Um plano por arquivo. Medidas em mm; origem no canto superior esquerdo; +y para baixo.'],
   ['Configuração', 'units mm · grid 50 · north up|down|left|right|<graus> [hidden]', 'Unidades, grade e norte.'],
-  ['', 'paper A4…A0 [landscape|portrait] · scale 1:N [hidden]', 'Folha e escala (sem scale, escolhe a menor escala que cabe).'],
+  ['', 'paper A4…A0 [landscape|portrait] · scale 1:N [hidden]', 'Folha e escala (com paper e sem scale, escolhe 1:50, 1:100, 1:200 ou 1:500).'],
   ['', 'dims auto overall|rooms|walls|all', 'Cotas automáticas em cadeia.'],
-  ['', 'height <mm> [clear <mm>] · datum level <n>', 'Pé-direito padrão e pavimento de referência.'],
+  ['', 'height <mm> · datum level <n> · site { ground <mm> }', 'Pé-direito padrão, pavimento ±0 (só com level) e nível do terreno.'],
   ['', 'title { project "…" drawn_by "…" date "…" number "…" revision "…" } · title hidden', 'Carimbo.'],
-  ['', 'schedule rooms [net] openings [sizes] outdoor · legend [all] · notes "…" "…"', 'Quadros, legenda e notas.'],
-  ['', 'sheet text { chave "texto" … }', 'Traduz os textos fixos da folha.'],
-  ['', 'theme <nome> [{ chave: valor }] · theme from "#hex" · style <tipo> { chave: valor }', 'Aparência.'],
-  ['Cômodos', 'room id=a at (x,y) size LxA [label "…"] [uses …] [floor …]', 'Retângulo absoluto.'],
-  ['', 'room id=b right-of|left-of|below|above a size LxA [align …] [gap mm]', 'Relativo (align top|middle|bottom ou left|center|right).'],
-  ['', 'room polygon (x,y) … [arc (x,y) radius R [cw] [major]] · room circle at (x,y) radius R', 'Formas livres.'],
-  ['', 'strip right|left|down|up at (x,y) height H { room id=… size L … }', 'Faixa de cômodos encadeados.'],
-  ['Paredes', 'walls from rooms exterior 200 partition 100 { except … · open between A and B [width] · between A and B thickness t }', 'Paredes derivadas dos cômodos.'],
-  ['', 'wall [id=] <categoria> thickness t [material …] [height h] [status …] [retaining left|right] { (x,y) … [close] }', 'Parede explícita (polilinha, arcos).'],
-  ['', 'wall … between A and B · wall … around [A B …]', 'Parede pelas bordas dos cômodos.'],
-  ['Aberturas', 'door [tipo] on <parede|cômodo.borda> at <pos> width w [hinge …] [swing …]', 'Tipos: hinged, double, sliding, pocket, barn, bifold, garage, glazed_sliding.'],
-  ['', 'door … between A and B at <pos> · door … at (x,y)', 'Pelo par de cômodos ou pela coordenada.'],
-  ['', 'window [tipo] … [sill mm] [head mm] · opening …', 'Janelas (fixed, casement, sliding, tilt, tilt_turn) e vãos.'],
-  ['', '<pos>: center · 40% · 1200 · 600 from start|end|<cômodo>.<borda> · axis 2', 'Posição ao longo da parede.'],
-  ['Mobiliário', 'furniture <cat> at (x,y) | in <cômodo> centered|anchor <âncora> [flush] [inset]', 'Âncoras: top-left, top, …, bottom-right.'],
-  ['', 'furniture <cat> against <cômodo>.<borda> [offset mm] · against wall <id> [segment n]', 'Encostado.'],
-  ['', '[size LxP] [label "…"] [rotate g] [facing <id>] [mirror]', 'Itens fora do catálogo exigem size.'],
+  ['', 'schedule rooms [net] · schedule openings [sizes] · schedule outdoor · legend [all] · notes "…" "…"', 'Quadros (um por linha), legenda e notas.'],
+  ['', 'sheet text { decimal "," chave "texto" … }', 'Traduz os textos fixos da folha (até 40 caracteres cada).'],
+  ['', 'theme <nome> { chave: valor } · theme from "#hex" · style <tipo> { chave: valor }', 'Aparência: uma chave por linha, sem vírgulas. Temas: blueprint, mono, dark, presentation, rendered.'],
+  ['Cômodos', 'room id=a at (x,y) size LxA [label "…" [at (x,y)]] [uses …] [floor …]', 'Retângulo absoluto. Pisos: tile, paving, deck, concrete, timber, carpeting, stone.'],
+  ['', 'room id=b right-of|left-of|below|above a [align …] [gap mm] size LxA', 'Relativo: align vem antes de size (top|middle|bottom ou left|center|right).'],
+  ['', 'uses living kitchen dining bedroom bath wc hall circulation storage utility office entry garage', 'Usos aceitos. Varanda e terraço são outdoor, não room.'],
+  ['', 'room polygon (x,y) … [arc (x,y) radius R [cw] [major]] · room circle at (x,y) radius R', 'Formas livres (área exata).'],
+  ['', 'strip right|left|down|up at (x,y) gap g [height|width h] { room id=… size L [label] [uses] … }', 'Faixa de cômodos encadeados.'],
+  ['Paredes', 'walls from rooms exterior 200 partition 100 { except … · open between A and B [width] · between A and B thickness t }', 'Deriva todas as paredes de cômodos que formam um piso contínuo (retângulos e polígonos ortogonais).'],
+  ['', 'wall [id=] <categoria> thickness t [material …] [height h] [status existing|demolish|new] [retaining left|right] { (x,y) … [close] }', 'Parede por pontos, com arcos (arc (x,y) radius R [cw] [major]).'],
+  ['', 'wall … between A and B · wall … around [A B …]', 'Parede pelas bordas de cômodos retangulares.'],
+  ['Aberturas', 'door [tipo] (at (x,y) | on <parede|cômodo.borda> at <pos> | between A and B at <pos>) width w', 'Tipos: hinged, double, sliding, pocket, barn, bifold, garage, glazed_sliding.'],
+  ['', '[hinge left|right|near start|near end] [swing in|out|inward|outward|into <cômodo>] [slide left|right] [open 0..1] [head mm]', 'Cláusulas por tipo de porta.'],
+  ['', 'window [tipo] … width w [sill mm] [head mm] · opening … width w', 'Janelas (fixed, casement, sliding, tilt, tilt_turn; nunca between) e vãos sem esquadria.'],
+  ['', '<pos> por cômodos: center · 600 from start|end|<cômodo>.<borda> · axis 2', 'Em parede nomeada também valem 1200 e 40%.'],
+  ['Mobiliário', 'furniture <tipo> at (x,y) | in <cômodo> centered|anchor <âncora> [flush] [inset]', 'Âncoras: top-left, top, …, bottom-right. at = canto superior esquerdo.'],
+  ['', 'furniture <tipo> against <cômodo>.<borda> [offset mm] · against wall <id> [segment n]', 'Encostado na parede (rotação derivada).'],
+  ['', '[size LxP] [label "…"] [rotate 0|90|180|270] [facing <id>] [mirror] [clear front|sides mm]', 'Tipos sem tamanho de catálogo (sofa, desk, chair…) exigem size.'],
   ['Anotações', 'dim [faces|clear] (x,y) -> (x,y) [offset mm] [text "…"] · dim radius <parede> · dim diameter <cômodo>', 'Cotas.'],
-  ['', 'axes { x at … y at … } · keep …', 'Eixos e restrições verificadas.'],
+  ['', 'axes { x at … y at … } · keep align|equal|offset|min clear|on axis|stacked|fixed … [hard|soft|advisory]', 'Eixos e restrições verificadas (nunca movem nada).'],
   ['', 'section A (x,y) -> (x,y) look north|south|east|west', 'Marca de corte.'],
-  ['Vertical', 'level n "nome" [height h] [slab s] { … }', 'Pavimentos (uma página por nível).'],
-  ['', 'stair at (x,y) size LxC dir up|down · stair dir up width w { flight … landing … [winders n] }', 'Escadas reta e com patamar.'],
-  ['', 'elevator at … size … · escalator at … size … dir … · void at … size … [rail …]', 'Elevador, escada rolante e vazio.'],
+  ['Vertical', 'level n "nome" [height h] [slab s] [clear c] { … }', 'Pavimentos (uma página por nível); ajustes, let e import ficam fora.'],
+  ['', 'stair at (x,y) size LxC dir up|down · stair dir up width w { flight … landing … [winders n] flight … }', 'Escadas; o mesmo id em dois níveis liga os pavimentos.'],
+  ['', 'elevator at … size … · escalator at … size … dir … · void (at … size … | polygon …) [rail …]', 'Elevador, escada rolante e vazio no piso.'],
   ['Externo', 'site { street … hemisphere … boundary … ground … datum … terrain { tri … } }', 'Lote.'],
-  ['', 'outdoor <tipo> at … size … | polygon … [label] [rail …] · fence picket|panel|post { … }', 'Áreas externas e cercas.'],
-  ['', 'roof overhang mm | roof polygon … · route ped|veh|fire|service (x,y)… · show route', 'Cobertura e rotas.'],
-  ['Script', 'let x = 3m · let f(a,b) = a*b · for i in 0..n { } · if c { } else { } · while c { }', 'Variáveis, funções e controle.'],
-  ['', 'if c { a } else { b } (expressão) · [a, b][i] · "{expr}" · min max abs sqrt floor ceil round len str', 'Expressões.'],
+  ['', 'outdoor <tipo> at … size … | polygon … [label] [rail …] · fence picket|panel|post { … }', 'Áreas externas (lawn, planting, paving, deck, gravel, water, driveway, patio, balcony, sand, soil) e cercas.'],
+  ['', 'roof overhang mm | roof polygon … · route ped|veh|fire|service (x,y)… · show route <tipo>', 'Cobertura e rotas (show route uma vez por tipo).'],
+  ['Script', 'let x = 3m · let f(a,b) = a*b · for i in 0..n { } · if c { } else { }', 'Variáveis, funções e controle (sem else if; while está obsoleto).'],
+  ['', 'if c { a } else { b } (expressão) · [a, b][i] · "{expr}" · min max abs sqrt floor ceil round len str', 'Expressões; tamanhos calculados com espaços: size w x h.'],
   ['', 'set door(swing: out) · component nome(p) { } · place nome(args) as id at (x,y) [rotate] [mirror x|y]', 'Padrões e componentes.'],
-  ['', 'import "lib/x.arch": nome1, nome2 · import "lib/x.arch" as nome · zone id "rótulo" { }', 'Módulos e zonas.'],
+  ['', 'import "lib/x.arch": nome1, nome2 · import "lib/x.arch" as nome · zone id "rótulo" { }', 'Módulos (dentro do plan) e zonas.'],
 ];
 
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function renderHelp(el) {
+export function renderHelp(el, compiler = {}) {
+  const ver = compiler.version ? ` v${esc(compiler.version)}` : '';
   let h = '<div class="panel-inner">';
   h += `<h2>Sobre</h2>
 <p>O Archland edita e visualiza plantas escritas em <strong>ArchLang</strong> (<code>.arch</code>), uma linguagem declarativa de plantas baixas
-(<a href="https://archlang.uk" target="_blank" rel="noopener">archlang.uk</a>). O compilador deste site é uma implementação própria em JavaScript,
-sem servidor: tudo roda no seu navegador. O desenho pode diferir em detalhes do compilador oficial.</p>
+(<a href="https://archlang.uk" target="_blank" rel="noopener">archlang.uk</a>). A compilação usa o <strong>compilador oficial</strong>
+<code>@chanmeng666/archlang</code>${ver} (licença MIT), incluído no site: tudo roda no seu navegador, sem servidor.</p>
 <p><strong>Atalhos:</strong> <code>Ctrl+Enter</code> compila · <code>Ctrl+S</code> salva no navegador · <code>Ctrl+/</code> comenta · <code>Tab</code>/<code>Shift+Tab</code> indenta.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
-<p>Os exemplos do menu cobrem todos os recursos; ao editar um exemplo, a cópia fica salva neste navegador (use <em>⋯ → Restaurar exemplo original</em> para voltar).</p>`;
-  h += '<h2>Referência rápida</h2><table class="data"><thead><tr><th>Grupo</th><th>Sintaxe</th><th>Notas</th></tr></thead><tbody>';
+<p>Os exemplos do menu cobrem os recursos da linguagem; ao editar um exemplo, a cópia fica salva neste navegador (use <em>⋯ → Restaurar exemplo original</em> para voltar).
+Referência completa: <a href="https://archlang.uk" target="_blank" rel="noopener">documentação oficial</a>.</p>`;
+  h += '<h2>Referência rápida</h2><div class="table-wrap"><table class="data"><thead><tr><th>Grupo</th><th>Sintaxe</th><th>Notas</th></tr></thead><tbody>';
   for (const [g, s, n] of ROWS) h += `<tr><td><strong>${esc(g)}</strong></td><td><code>${esc(s)}</code></td><td>${esc(n)}</td></tr>`;
-  h += '</tbody></table>';
+  h += '</tbody></table></div>';
   h += `<h2>Convenções</h2>
 <ul>
 <li>Medidas em milímetros; aceita sufixos <code>mm cm m ft in</code> (ex.: <code>3.5m</code>).</li>
+<li>Em <code>room</code>, <code>furniture</code>, <code>stair</code> e <code>column</code>, <code>at (x,y)</code> é o canto superior esquerdo.</li>
 <li><code>swing in</code> = lado direito do sentido em que a parede foi desenhada; prefira <code>inward</code>, <code>outward</code> ou <code>into &lt;cômodo&gt;</code>.</li>
-<li>Arcos curvam por padrão à esquerda do sentido de percurso; <code>cw</code> inverte e <code>major</code> pega o arco maior.</li>
-<li>Áreas: “área” é medida nos eixos das paredes; “útil” desconta metade da espessura de cada parede de borda.</li>
+<li>Arcos curvam por padrão para a esquerda do sentido de percurso (na tela); <code>cw</code> inverte e <code>major</code> pega o arco maior.</li>
+<li>Áreas: “área” é medida nos eixos das paredes; “útil” desconta as paredes.</li>
+<li>Uma porta precisa de pelo menos 100 mm de parede até a face da parede que encontra (o compilador recusa e sugere a posição válida).</li>
 </ul>`;
   h += '</div>';
   el.innerHTML = h;

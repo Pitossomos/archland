@@ -1,6 +1,7 @@
 # 11 — Reforma: existente, a demolir e a construir
 #
 # status existing (padrão) | demolish | new — em paredes (e em walls from rooms)
+# ordem na parede: <categoria> thickness … [material …] [height …] [status …] { pontos }
 # Paredes a demolir são tracejadas e não medem área; paredes novas são cheias.
 # A legenda explica a convenção. Use describe/Dados para conferir comprimentos por status.
 
@@ -11,10 +12,10 @@ plan "Reforma — integração sala e cozinha" {
   dims auto overall
 
   room id=sala at (0,0) size 5000x4500 label "Sala" uses living
-  room id=cozinha right-of sala size 3500x4500 label "Cozinha integrada" uses kitchen floor tile
-  room id=quarto below sala size 5000x3500 align left label "Quarto" uses bedroom
-  room id=escrit right-of quarto size 3500x2000 align top label "Home office (novo)" uses office
-  room id=banho below escrit size 3500x1500 align left label "Banho" uses bath floor tile
+  room id=cozinha right-of sala align top size 3500x4500 label "Cozinha integrada" uses kitchen floor tile
+  room id=quarto below sala align left size 5000x3500 label "Quarto" uses bedroom
+  room id=escrit right-of quarto align top size 3500x2000 label "Home office (novo)" uses office
+  room id=banho below escrit align left size 3500x1500 label "Banho" uses bath floor tile
 
   # anel externo existente
   wall id=casca exterior thickness 200 { (0,0) (8500,0) (8500,8000) (0,8000) close }
@@ -24,7 +25,7 @@ plan "Reforma — integração sala e cozinha" {
   wall id=existente partition thickness 150 { (0,4500) (8500,4500) }
   wall id=q_banho partition thickness 150 { (5000,4500) (5000,8000) }
   # paredes novas: drywall do home office
-  wall id=nova1 partition thickness 100 status new material insulation { (5000,6500) (8500,6500) }
+  wall id=nova1 partition thickness 100 material insulation status new { (5000,6500) (8500,6500) }
 
   door on casca at 1500 width 900 swing inward
   door id=porta_escrit on nova1 at 2500 width 800 swing into escrit
@@ -37,9 +38,9 @@ plan "Reforma — integração sala e cozinha" {
 
   furniture counter against cozinha.top offset 1800 size 2800x600
   furniture bar_counter at (5600,2500) size 1800x600 rotate 90
-  furniture sofa in sala anchor bottom flush inset 200
+  furniture sofa in sala anchor bottom flush inset 200 size 2200x900
   furniture double_bed in quarto anchor left flush rotate 90
-  furniture desk against escrit.right offset 1000
+  furniture desk against escrit.right offset 1000 size 1200x600
   furniture wc against banho.bottom offset 600
   furniture basin against banho.bottom offset 1600
 }

@@ -5,13 +5,15 @@
 # outdoor <tipo> at … size … | polygon … [label] [rail <lados>] — lawn planting paving deck gravel
 #   water driveway patio balcony sand soil
 # fence picket|panel|post { pontos [close] }   route ped|veh|fire|service (x,y)… [label]
-# show route [tipos]   roof overhang <mm> | roof polygon …   section <nome> (a) -> (b) look <dir>
+# show route <tipo> (um por tipo)   roof overhang <mm> | roof polygon …   section <nome> (a) -> (b) look <dir>
 # north <graus> — norte girado
 
 plan "Implantação — casa no lote" {
   units mm
   north 20
-  show route ped veh
+  show route ped
+  show route veh
+  show route fire
   schedule outdoor
 
   site {
@@ -28,10 +30,10 @@ plan "Implantação — casa no lote" {
 
   # casa (recuo frontal de 5 m, laterais de 1,5 m)
   room id=sala at (1500,9000) size 6000x5000 label "Sala" uses living
-  room id=cozinha right-of sala size 6000x5000 label "Cozinha" uses kitchen floor tile
-  room id=quarto above sala size 6000x4000 label "Quarto" uses bedroom
-  room id=banho right-of quarto size 2500x4000 label "Banho" uses bath floor tile
-  room id=suite right-of banho size 3500x4000 label "Suíte" uses bedroom
+  room id=cozinha right-of sala align top size 6000x5000 label "Cozinha" uses kitchen floor tile
+  room id=quarto above sala align left size 6000x4000 label "Quarto" uses bedroom
+  room id=banho right-of quarto align top size 2500x4000 label "Banho" uses bath floor tile
+  room id=suite right-of banho align top size 3500x4000 label "Suíte" uses bedroom
   walls from rooms exterior 200 partition 100
   door on sala.bottom at 1500 from start width 1000 swing into sala
   door between sala and cozinha at center width 900 swing into cozinha

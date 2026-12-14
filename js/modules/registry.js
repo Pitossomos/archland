@@ -6,10 +6,12 @@
 //     title: 'Quantitativos',          // nome exibido
 //     status: 'planejado' | 'prévia' | 'estável',
 //     description: '…',
-//     run(result, ctx) → { html, data } // opcional; result = saída de compile():
-//                                      //   result.model   — fatos (cômodos, paredes, vãos, lote…)
-//                                      //   result.settings — configurações do plano
-//                                      //   result.pages    — SVG por pavimento
+//     run(result, ctx) → { html, data } // opcional; result = saída de compilePlan() (js/app/engine.js):
+//                                      //   result.model  — describe() oficial (cômodos, portas, janelas,
+//                                      //                   quantitativos, lote, zonas…)
+//                                      //   result.levels — describe por pavimento (planta com level)
+//                                      //   result.pages  — SVG por pavimento
+//                                      //   ctx.Arch      — API completa do compilador oficial
 //   }
 //
 // Para criar um módulo: escreva js/modules/<id>.js exportando o objeto acima e
