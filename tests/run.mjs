@@ -139,6 +139,17 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const dxf = dxfOf(casa.pages[0]);
   ok(/\nINSERT\n/.test(dxf) && /\nDIMENSION\n/.test(dxf), 'DXF traz blocos (INSERT) e cotas (DIMENSION)');
 }
+{ // linha do código por id, a partir da página (não da tela)
+  const src = read('casa-terrea.arch');
+  const r = results['casa-terrea.arch'];
+  const line = src.split('\n').findIndex((l) => /room id=suite\b/.test(l)) + 1;
+  ok(line > 0 && r.pages[0].lineOfId('suite') === line, `lineOfId('suite') = ${r.pages[0].lineOfId('suite')} (esperado ${line})`);
+  ok(r.pages[0].lineOfId('nao-existe') === 0, 'lineOfId de id inexistente = 0');
+  const r6 = results['06-circulacao-vertical.arch'];
+  const s6 = read('06-circulacao-vertical.arch').split('\n');
+  const l2 = r6.pages[2].lineOfId('elev');
+  ok(l2 > 0 && /elevator id=elev/.test(s6[l2 - 1]) && l2 !== r6.pages[0].lineOfId('elev'), 'mesmo id em pavimentos diferentes: linha de cada pavimento');
+}
 { // TXT (ASCII)
   const txt = asciiOf(results['casa-terrea.arch'].pages[0], { cols: 100 });
   const lines = txt.replace(/\n$/, '').split('\n');
@@ -161,6 +172,7 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
 }
 { // CSVs em pt-BR
   ok(toCsvBr([['a', 1.5, '3.1', 'x;y']]) === 'a;1,5;3.1;"x;y"', 'toCsvBr: vírgula decimal só em números');
+  ok(toCsvBr([['=HYPERLINK("x")', '- Depósito', '@a', -300]]) === `"'=HYPERLINK(""x"")";'- Depósito;'@a;-300`, 'toCsvBr: texto com cara de fórmula não executa');
   ok(JSON.stringify(parseCsv('a,"b,""c""",1\n2,3,\n')) === '[["a","b,\\"c\\"","1"],["2","3",""]]', 'parseCsv (aspas, vazio final)');
   const tk = takeoffCsvBr(results['casa-terrea.arch'].model).split('\n');
   ok(tk[0] === 'level;section;item;width_mm;field;value' && tk.some((l) => /^;walls;exterior;;length_centreline_mm;38000$/.test(l)), `quantitativos: ${tk.slice(0, 2)}`);
@@ -197,7 +209,10 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const sob = await compilePlan(read('06-circulacao-vertical.arch'), { fetchModule, view: 'axon' });
   ok(sob.view && sob.pages.length === 3, 'axonométrica: um desenho do edifício, plantas mantidas');
   const circ = await compilePlan(src, { fetchModule, overlays: ['circulation'] });
-  ok(circ.ok && circ.pages[0].svg.length > results['02-comodos.arch'].pages[0].svg.length, 'sobreposição de circulação desenhada');
+  const plain = results['02-comodos.arch'].pages[0];
+  ok(circ.ok && circ.pages[0].displaySvg.length > plain.svg.length, 'sobreposição de circulação desenhada na tela');
+  ok(circ.pages[0].svg === plain.svg && dxfOf(circ.pages[0]) === dxfOf(plain), 'sobreposição fora do SVG, DXF e TXT exportados');
+  ok(circ.optsKey === 'plan|circulation' && plain.displaySvg === plain.svg, 'opções de desenho registradas');
   ok(results['02-comodos.arch'].view === null, 'sem vista pedida, nenhuma compilação extra');
 }
 { // link do playground: mesmo formato #z= que o site lê

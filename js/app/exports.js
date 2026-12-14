@@ -89,10 +89,14 @@ export function parseCsv(text) {
   return rows;
 }
 
-/** Escreve CSV para planilhas em pt-BR: separador ";" e vírgula decimal nos números (só em `number`). */
+/**
+ * Escreve CSV para planilhas em pt-BR: separador ";" e vírgula decimal nos números (só em `number`).
+ * Texto que começa com = + - @ ganha um apóstrofo, para a planilha não o executar como fórmula.
+ */
 export function toCsvBr(rows) {
   return rows.map((r) => r.map((c) => {
-    const s = typeof c === 'number' ? String(c).replace('.', ',') : String(c ?? '');
+    let s = typeof c === 'number' ? String(c).replace('.', ',') : String(c ?? '');
+    if (typeof c !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }).join(';')).join('\n');
 }
@@ -101,7 +105,7 @@ export function toCsvBr(rows) {
 export function takeoffCsvBr(model) {
   if (!model) throw new ExportError('Compile a planta sem erros para gerar os quantitativos.');
   const [head, ...rows] = parseCsv(Arch.takeoffCsv(model)).filter((r) => r.length > 1 || r[0] !== '');
-  const numeric = new Set(['width_mm', 'value']);
+  const numeric = new Set(['level', 'width_mm', 'value']);
   const isNum = (s) => /^-?\d+(\.\d+)?$/.test(s);
   return toCsvBr([head, ...rows.map((r) => r.map((c, i) => (numeric.has(head[i]) && isNum(c) ? Number(c) : c)))]);
 }

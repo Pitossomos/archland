@@ -1,5 +1,5 @@
 // Archland — aplicação: liga editor, compilador, visualizador, painéis e área de trabalho.
-import { Arch, compilePlan, loadCompilerVersion, COMPILER } from './engine.js';
+import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs } from './engine.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
 import { Workspace, encodeShare, decodeShare } from './storage.js';
@@ -199,14 +199,29 @@ async function fetchModule(p) {
   try { return await fetchText('examples/' + p); } catch (e) { return null; }
 }
 
+/** Opções de desenho atuais: vista e, só na planta, a sobreposição de circulação. */
+const drawOpts = () => ({
+  fetchModule,
+  view: state.view,
+  overlays: state.view === 'plan' && state.overlay ? ['circulation'] : [],
+});
+
 async function runCompile({ fit = false } = {}) {
   const seq = ++state.compileSeq;
+  let redrawKept = false;
   const src = editor.value;
   const status = $('statusbar');
   let result;
   try {
-    result = await compilePlan(src, { fetchModule, view: state.view, overlays: state.overlay ? ['circulation'] : [] });
+    result = await compilePlan(src, drawOpts());
     if (seq !== state.compileSeq) return;
+    // com erro, o desenho mantido precisa seguir a vista e a sobreposição escolhidas agora
+    if (!result.ok && state.lastGood && state.lastGood.optsKey !== result.optsKey) {
+      const again = await compilePlan(state.lastGood.src, drawOpts());
+      if (seq !== state.compileSeq) return;
+      if (again.ok) { state.lastGood = again; redrawKept = true; }
+      else state.lastGood.optsKey = result.optsKey; // módulo importado mudou: mantém o desenho, sem tentar de novo
+    }
   } catch (e) {
     console.error(e);
     status.className = 'statusbar err';
@@ -232,7 +247,7 @@ async function runCompile({ fit = false } = {}) {
   // desenho (com erro, mantém o último desenho válido, marcado como desatualizado)
   if (result.ok) state.lastGood = result;
   renderLevels();
-  if (result.ok) showPage({ keepView: !fit });
+  if (result.ok || redrawKept) showPage({ keepView: !fit && !redrawKept });
   else if (!state.lastGood) viewer.show(result.errorSvg || null);
   viewer.setStale(!result.ok && !!state.lastGood);
 
@@ -261,20 +276,20 @@ function showPage({ keepView = true } = {}) {
   const in3d = state.view !== 'plan';
   if (in3d && r.view) {
     viewer.show(r.view.svg, { keepView }); // desenho ilustrativo: sem posições no código
-    $('view-info').textContent = 'vista ilustrativa: só paredes explícitas (wall) são extrudadas';
+    $('view-note').textContent = 'vista ilustrativa: só paredes explícitas (wall) são extrudadas';
     return;
   }
-  $('view-info').textContent = in3d ? 'vista 3D indisponível para esta planta' : '';
+  $('view-note').textContent = in3d ? 'vista 3D indisponível para esta planta' : '';
   const page = r.pages[state.page];
   if (!page) return;
-  viewer.show(page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
+  viewer.show(page.displaySvg || page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
 }
 
-/** Linha do código de um elemento pelo id, lida das anotações do desenho exibido. */
+/** Linha do código de um elemento pelo id (anotações da página do pavimento, não do que está na tela). */
 function lineOfId(id) {
-  if (!id) return 0;
-  const n = $('stage').querySelector(`[data-id="${CSS.escape(id)}"]`);
-  return n ? +n.getAttribute('data-line') || 0 : 0;
+  const r = state.result;
+  const page = r && r.ok && r.pages[state.page];
+  return page ? page.lineOfId(id) : 0;
 }
 const renderDataTab = () => renderData($('panel-data'), state.result, { page: state.page, lineOfId });
 
@@ -283,8 +298,9 @@ function renderLevels() {
   const shown = state.result && state.result.ok ? state.result : state.lastGood;
   const pages = shown ? shown.pages : [];
   for (const b of document.querySelectorAll('[data-multi]')) b.hidden = pages.length <= 1;
-  // a vista axonométrica desenha o edifício inteiro (pavimentos empilhados)
-  if (pages.length <= 1 || (state.view !== 'plan' && shown.view)) { box.innerHTML = ''; return; }
+  if (pages.length <= 1) { box.innerHTML = ''; return; }
+  // na vista 3D (edifício inteiro) os botões continuam: escolhem o pavimento de Dados e exportações
+  box.title = state.view === 'plan' ? '' : 'Pavimento usado na aba Dados e nas exportações DXF, TXT e Plan JSON';
   box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}">${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
   for (const b of box.querySelectorAll('button')) {
     b.onclick = () => {
@@ -539,7 +555,7 @@ function printPages(pages, title) {
 $('btn-playground').onclick = async () => {
   const frag = await encodeShare(editor.value);
   if (!frag.startsWith('z=')) { toast('Este navegador não comprime o código: copie-o e cole no playground.', 5000); return; }
-  const imports = state.result && Object.keys(state.result.files || {}).length;
+  const imports = importSpecs(editor.value).length;
   window.open(playgroundUrl(frag.slice(2)), '_blank', 'noopener');
   if (imports) toast('O playground recebe só este arquivo: os módulos importados (import) não vão junto.', 6000);
 };
@@ -598,7 +614,7 @@ async function init() {
         return;
       }
     } catch (e) {
-      toast('Link compartilhado inválido.', 4000);
+      toast(`Link compartilhado inválido: ${e.message || e}.`, 5000);
     }
   }
   const cur = ws.current;
