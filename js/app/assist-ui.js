@@ -75,6 +75,7 @@ export class EditorAssist {
     this.deps = deps;
     this.editor = null;
     this.pendingFix = null; // correções rápidas a mostrar na lista de sugestões (Ctrl+.)
+    this.askedAt = -1; // posição do último Ctrl+Espaço (o aviso "sem sugestões" vale só para ele)
   }
 
   attach(editor) { this.editor = editor; }
@@ -96,6 +97,10 @@ export class EditorAssist {
       Prec.highest(keymap.of([
         { key: 'Enter', run: acceptKey('Enter') },
         { key: 'Tab', run: acceptKey('Tab') },
+        {
+          key: 'Ctrl-Space',
+          run: (view) => { this.askedAt = view.state.selection.main.head; startCompletion(view); return true; },
+        },
       ])),
       autocompletion({
         override: [(ctx) => this.source(ctx)],
@@ -148,11 +153,13 @@ export class EditorAssist {
       this.pendingFix = null;
       if (ctx.explicit && pf.pos === pos && pf.doc === doc) return this.fixResult(pf, pos);
     }
+    const asked = ctx.explicit && this.askedAt === pos;
+    this.askedAt = -1;
     const res = completionsAt(doc, pos);
     // ao digitar um nome novo (id=…, let …, component …) as sugestões só atrapalham
     if (!ctx.explicit && /(?:\bid\s*=|\b(?:let|component|for)\s+)$/.test(doc.slice(Math.max(0, res.from - 40), res.from))) return null;
     if (!res.items.length || (!ctx.explicit && !res.prefix)) {
-      if (ctx.explicit) this.deps.toast('Sem sugestões aqui.');
+      if (asked) this.deps.toast('Sem sugestões aqui.');
       return null;
     }
     const tail = wordTail(doc, pos);

@@ -505,6 +505,11 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(f1 && src.slice(f1.from, f1.to).includes('label "}"') && src.slice(f1.to).startsWith('}\n  dim'), 'dobra: bloco do level (ignora chaves em texto e comentário)');
   ok(foldRangeAt(src, ...lineAt(2)) === null && foldRangeAt(src, ...lineAt(4)) === null, 'dobra: só linhas que terminam com "{" e fecham adiante');
   ok(matchBrace('{ "{" # }\n }', 0) === 11 && matchBrace('{ a', 0) === -1, 'chave correspondente');
+  const t3 = tokens('label "{str("}")} m²" uses living');
+  ok(t3.out.includes('"}":string') && t3.out.includes(' m²":string') && t3.out.includes('uses:propertyName'), `texto dentro de interpolação: ${t3.out.join(' ')}`);
+  const nested = 'plan "x" {\n  notes "{str("}")}"\n}\n';
+  const fn = foldRangeAt(nested, 0, nested.indexOf('\n'));
+  ok(fn && fn.to === nested.lastIndexOf('}'), 'dobra: ignora "}" em texto dentro de interpolação');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

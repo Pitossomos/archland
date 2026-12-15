@@ -69,7 +69,13 @@ export const archStreamParser = {
     const inInterp = state.str && state.interp > 0;
     if (!inInterp && stream.match(/^#.*/)) return 'comment';
     const ch = stream.peek();
-    if (ch === '"' && !inInterp) { stream.next(); state.str = true; state.interp = 0; state.afterId = false; return 'string'; }
+    if (ch === '"' && inInterp) {
+      // texto dentro da interpolação ("{f("a}")}"): vai até a aspa que o fecha, sem interpolação própria
+      stream.next();
+      while (!stream.eol()) { const c = stream.next(); if (c === '\\') stream.next(); else if (c === '"') break; }
+      return 'string';
+    }
+    if (ch === '"') { stream.next(); state.str = true; state.interp = 0; state.afterId = false; return 'string'; }
     if (stream.match(DIM) || stream.match(NUM)) { state.afterId = false; return 'number'; }
     if (stream.match(/^(->|==|!=|<=|>=|&&|\|\||\.\.)/)) { state.afterId = false; return 'operator'; }
     if (ch && OPEN.includes(ch)) {
@@ -114,6 +120,17 @@ export const archLanguage = StreamLanguage.define(archStreamParser);
 
 // ---------------------------------------------------------------- dobra de blocos
 
+/** Fim (índice da aspa de fechamento) de um texto aninhado numa interpolação que começa em `i`. */
+function skipInner(text, i) {
+  for (let j = i + 1; j < text.length; j++) {
+    const c = text[j];
+    if (c === '\\') j++;
+    else if (c === '"') return j;
+    else if (c === '\n') return j - 1;
+  }
+  return text.length;
+}
+
 /**
  * Fim do bloco aberto pelo `{` em `open` (offset do `}` correspondente), ignorando textos e
  * comentários; -1 se não fechar. Puro (testado no Node).
@@ -126,8 +143,10 @@ export function matchBrace(text, open) {
     const c = text[i];
     if (str) {
       if (interp > 0) {
-        if (c === '{') interp++;
+        if (c === '"') i = skipInner(text, i);
+        else if (c === '{') interp++;
         else if (c === '}') interp--;
+        else if (c === '\n') { str = false; interp = 0; }
       } else if (c === '\\') i++;
       else if (c === '"' || c === '\n') str = false;
       else if (c === '{') interp = 1;
@@ -151,7 +170,8 @@ export function foldRangeAt(text, lineStart, lineEnd) {
     const c = text[i];
     if (str) {
       if (interp > 0) {
-        if (c === '{') interp++;
+        if (c === '"') i = skipInner(text, i);
+        else if (c === '{') interp++;
         else if (c === '}') interp--;
       } else if (c === '\\') i++;
       else if (c === '"') str = false;
@@ -172,8 +192,11 @@ export function foldRangeAt(text, lineStart, lineEnd) {
 }
 
 const archFold = foldService.of((state, lineStart, lineEnd) => {
-  // procura só num trecho razoável depois da linha (blocos muito longos: até 200 mil caracteres)
   const doc = state.doc;
+  // só linhas com "{" (o resto do bloco é lido apenas para elas)
+  if (!doc.sliceString(lineStart, lineEnd).includes('{')) return null;
+  if (!foldRangeAt(doc.sliceString(lineStart, lineEnd) + '\n}', 0, lineEnd - lineStart)) return null;
+  // procura o fim num trecho razoável depois da linha (blocos muito longos: até 200 mil caracteres)
   const text = doc.sliceString(lineStart, Math.min(doc.length, lineStart + 200000));
   const r = foldRangeAt(text, 0, lineEnd - lineStart);
   return r ? { from: lineStart + r.from, to: lineStart + r.to } : null;

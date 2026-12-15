@@ -77,7 +77,6 @@ export class Editor {
     this.onChange = onChange || (() => {});
     this.onCursor = onCursor || (() => {});
     this.onFix = onFix || null;
-    this.marksSrc = null; // texto ao qual os diagnósticos sublinhados se referem
     this.extensions = [
       // Ctrl+S e Ctrl+Enter antes de tudo (inclusive com a lista de sugestões aberta)
       Prec.highest(keymap.of([
@@ -126,7 +125,6 @@ export class Editor {
   /** Troca o arquivo: texto novo, histórico de desfazer e diagnósticos zerados, rolagem no topo. */
   set value(v) {
     this.view.setState(this.makeState(v));
-    this.marksSrc = null;
     this.view.scrollDOM.scrollTop = 0;
     this.view.scrollDOM.scrollLeft = 0;
     this.emitCursor();
@@ -183,7 +181,6 @@ export class Editor {
         actions: this.onFix ? fixes.map((f) => ({ name: `Corrigir: ${f.title}`, apply: () => this.onFix(d, f) })) : [],
       });
     });
-    this.marksSrc = src;
     this.view.dispatch(setDiagnostics(this.view.state, list));
     return true;
   }

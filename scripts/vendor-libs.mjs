@@ -52,13 +52,14 @@ for (const b of BUNDLES) {
   const used = [...new Set(Object.keys(res.metafile.inputs).map(packageOf).filter(Boolean))].sort();
   const infos = [];
   for (const p of used) infos.push(await pkgInfo(p));
-  const banner = `/*! ${infos.map((i) => `${i.name} ${i.version}`).join(', ')} | MIT | licenças em vendor/${b.name}/LICENSES.md */\n`;
+  const licenses = [...new Set(infos.map((i) => i.license || '?'))].join(', ');
+  const banner = `/*! ${infos.map((i) => `${i.name} ${i.version}`).join(', ')} | ${licenses} | licenças em vendor/${b.name}/LICENSES.md */\n`;
   const code = banner + res.outputFiles[0].text;
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
   await writeFile(join(out, b.file), code);
-  const licenses = infos.map((i) => `## ${i.name} ${i.version} (${i.license})\n\n${i.text || '(sem arquivo de licença no pacote)'}\n`).join('\n');
-  await writeFile(join(out, 'LICENSES.md'), `# Licenças de vendor/${b.name}/${b.file}\n\nGerado por scripts/vendor-libs.mjs.\n\n${licenses}`);
+  const texts = infos.map((i) => `## ${i.name} ${i.version} (${i.license})\n\n${i.text || '(sem arquivo de licença no pacote)'}\n`).join('\n');
+  await writeFile(join(out, 'LICENSES.md'), `# Licenças de vendor/${b.name}/${b.file}\n\nGerado por scripts/vendor-libs.mjs.\n\n${texts}`);
   const manifest = {
     packages: Object.fromEntries(infos.map((i) => [i.name, i.version])),
     files: { [b.file]: createHash('sha256').update(code).digest('hex') },
