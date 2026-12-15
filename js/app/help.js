@@ -71,7 +71,12 @@ Em <em>⋯</em>: formatar, reparar mobiliário (<code>repair</code>) e completar
 Na aba Diagnósticos, cada código tem a explicação do catálogo oficial e, quando houver, o botão <em>Corrigir</em>.</p>
 <p><strong>Vistas e exportações:</strong> acima do desenho, escolha Planta, Isométrica ou Axonométrica e ligue a sobreposição de circulação.
 Em <em>Exportar</em>: SVG, PNG, PDF (impressão na folha e escala do <code>paper</code>/<code>scale</code>), DXF para CAD, TXT, quadros de áreas e de esquadrias,
-quantitativos (CSV em pt-BR), Plan JSON e o modelo completo. <em>⋯ → Abrir no playground oficial</em> leva o arquivo atual ao playground.</p>
+quantitativos (CSV em pt-BR), Plan JSON e o modelo completo.</p>
+<p><strong>Painéis, galeria e histórico:</strong> no alto, <em>Código</em>, <em>Lado a lado</em> e <em>Desenho</em> escolhem o que fica na tela (no celular, um painel por vez; clicar num diagnóstico mostra o código) ·
+<em>Galeria</em> mostra exemplos e arquivos com miniatura, com filtro por texto ·
+<em>⋯ → Histórico de versões</em> guarda o código deste arquivo neste navegador: ao abrir, a cada 5 minutos de edição, antes de restaurar um exemplo, de reparar/completar e de restaurar uma versão, além das versões que você guardar com rótulo; cada versão tem miniatura, diferença para o código atual, <em>Restaurar</em> (desfazível com <code>Ctrl+Z</code>) e <em>Excluir</em>.</p>
+<p><strong>Compartilhar:</strong> <em>Copiar link</em> leva o código na própria URL (mesmo formato do playground oficial) · <em>Incorporar em outra página</em> gera um <code>&lt;iframe&gt;</code> que mostra só o desenho (<code>?embed</code>, com a vista e o tema escolhidos e o link <em>Abrir no Archland</em>), sem gravar nada no navegador de quem vê ·
+<em>Abrir no playground oficial</em> leva o arquivo atual ao playground. Endereços úteis: <code>?ex=00-introducao.arch</code> abre um exemplo; <code>?view=3d</code>, <code>?theme=dark</code> e <code>?layout=code</code> escolhem vista, tema e painéis.</p>
 <p><strong>Verificação:</strong> lint por perfil (os estrangeiros são consultivos; não há perfil de norma brasileira), pontuação do partido,
 sugestões que entram no código com <em>Inserir</em> (desfaça com <code>Ctrl+Z</code>), programa de necessidades em JSON (<em>Modelo</em> traz um exemplo)
 e impacto das alterações contra uma versão marcada, o exemplo original ou outro arquivo.</p>
