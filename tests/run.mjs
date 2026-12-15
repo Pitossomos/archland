@@ -17,7 +17,7 @@ import { wordAt, wordTail, contextAt, signatureHtml, completionsAt, mdToHtml, ho
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { archStreamParser, foldRangeAt, matchBrace, wordClass } from '../js/app/arch-mode.js';
 import { StringStream } from '../vendor/codemirror/codemirror.js';
-import { knobsOf, knobRange, knobText, roomsOfPage, roomInfo, parseSpan, checkMarks } from '../js/app/plan-tools.js';
+import { knobsOf, knobRange, knobText, relocateKnob, roomsOfPage, roomInfo, parseSpan, checkMarks } from '../js/app/plan-tools.js';
 import { load3d, build3d, glbOf, refusalPt, warningPt, svgForView, PRESETS_PT } from '../js/app/view3d.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -569,6 +569,10 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const src2 = r.src.slice(0, k.from) + knobText(k, 2400) + r.src.slice(k.to);
   const r2 = await build(src2);
   ok(r2.ok && knobsOf(r2)[2].text === '2400', 'ajuste recompila sem erros');
+  const moved = relocateKnob('# novo\n' + src2, k);
+  ok(moved && moved.text === '2400' && ('# novo\n' + src2).slice(moved.from, moved.to) === '2400', 'knob reencontrado depois de edição antes do let');
+  ok(relocateKnob('let largura_wc = 1\nlevel 1 {\n  let largura_wc = 2\n}\n', k) === null, 'knob ambíguo (mesmo nome em dois lugares): não reencontra');
+  ok(relocateKnob('let largura_wc = 12m\n', k) === null && relocateKnob('let largura_wcx = 1\n', k) === null, 'knob: outra unidade ou outro nome não casam');
   const intro = await build(read('00-introducao.arch'));
   const rooms = roomsOfPage(intro, 0);
   const banho = rooms.get('banho');

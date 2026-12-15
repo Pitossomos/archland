@@ -13,7 +13,7 @@ import { VerifyPanel } from './verify.js';
 import { applyEdits, repairSource, finishSource, changesHtml } from './assist.js';
 import { EditorAssist } from './assist-ui.js';
 import { lintOf } from './verify.js';
-import { knobsOf, knobRange, knobText, roomsOfPage, roomInfo, parseSpan, checkMarks } from './plan-tools.js';
+import { knobsOf, knobRange, knobText, relocateKnob, roomsOfPage, roomInfo, parseSpan, checkMarks } from './plan-tools.js';
 import { MODULES } from '../modules/registry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -148,6 +148,7 @@ function markChecks(r) {
     }
   }
   const diags = r.lint.diagnostics.filter((d) => d.severity !== 'error');
+  const visible = stage.offsetParent !== null; // aba Planta oculta: mede tudo zero; refeito ao voltar
   const els = [...stage.querySelectorAll('svg [data-span]')];
   const marks = checkMarks(diags, els.map((e) => ({ start: (parseSpan(e.getAttribute('data-span')) || {}).start, line: +e.getAttribute('data-line') || 0 })));
   for (const [i, list] of marks) {
@@ -158,7 +159,7 @@ function markChecks(r) {
   // moldura tracejada e marcador "!" por elemento marcado (partes com o mesmo trecho e id viram uma só)
   const svg = stage.querySelector('svg');
   const ctm = svg && svg.getScreenCTM();
-  if (svg && ctm && marks.size) {
+  if (visible && svg && ctm && marks.size) {
     const inv = ctm.inverse();
     const groups = new Map();
     for (const [i] of marks) {
@@ -192,9 +193,11 @@ function markChecks(r) {
     layer.innerHTML = h;
     svg.appendChild(layer);
   }
+  // avisos com elemento nesta página × total (outros pavimentos e avisos do plan inteiro ficam sem marca)
+  const marked = new Set([...marks.values()].flat().map((x) => `${x.code}|${x.message}`)).size;
   badge.hidden = !diags.length;
-  badge.textContent = diags.length;
-  badge.title = `${diags.length} ${diags.length === 1 ? 'aviso' : 'avisos'} do lint`;
+  badge.textContent = marked === diags.length ? String(marked) : `${marked}/${diags.length}`;
+  badge.title = `${diags.length} ${diags.length === 1 ? 'aviso' : 'avisos'} do lint; ${marked} com elemento marcado neste desenho (os demais estão na aba Verificação)`;
 }
 
 $('overlay-checks').checked = state.checks;
@@ -253,14 +256,15 @@ function renderKnobs(r) {
 }
 
 function adjustKnob(i, value) {
-  const k = knobs.list[i];
+  let k = knobs.list[i];
   if (!k) return;
   const doc = editor.value;
   if (doc.slice(k.from, k.to) !== k.text) {
-    toast('O código mudou: o ajuste foi recalculado.');
-    knobs.sig = '';
-    runCompile();
-    return;
+    // o código mudou desde a última compilação válida: procura o literal no texto atual
+    const again = relocateKnob(doc, k);
+    if (!again) { toast(`Não encontrei “let ${k.name} = …” com um número no código: o ajuste não foi aplicado.`, 4000); return; }
+    knobs.list[i] = k = again;
+    for (const [j, o] of knobs.list.entries()) if (j !== i) knobs.list[j] = relocateKnob(doc, o) || o;
   }
   const text = knobText(k, value);
   if (text === k.text) return;
@@ -592,6 +596,8 @@ for (const tab of document.querySelectorAll('.tab')) {
     if (tab.dataset.tab === 'modules') renderModules();
     if (tab.dataset.tab === 'verify') { verifySoon.cancel(); verify.update(state.result); }
     if (tab.dataset.tab === 'plan' && viewer.fitted) viewer.fit();
+    // marcas medidas com a aba oculta (ou com outro perfil de lint): refaz ao voltar
+    if (tab.dataset.tab === 'plan' && state.result && state.result.ok && state.view === 'plan') markChecks(state.result);
   });
 }
 // cliques em linhas de tabelas e diagnósticos levam ao código

@@ -34,6 +34,22 @@ export function knobsOf(result) {
   return out;
 }
 
+/**
+ * Reencontra o literal de um knob no código atual (quando as posições ficaram para trás, por
+ * exemplo depois de uma edição com o código ainda com erro). Só vale com uma única ocorrência.
+ */
+export function relocateKnob(src, k) {
+  const esc = k.name.replace(/[$]/g, '\\$&');
+  const re = new RegExp(`(^|\\n)([ \\t]*let[ \\t]+${esc}[ \\t]*=[ \\t]*)(-?\\d+(?:\\.\\d+)?)(mm|cm|m|in|ft)?(?=[ \\t]*(?:#|\\r?\\n|$))`, 'g');
+  const all = [...src.matchAll(re)];
+  if (all.length !== 1) return null;
+  const m = all[0];
+  if ((m[4] || '') !== k.unit) return null;
+  const from = m.index + m[1].length + m[2].length;
+  const text = m[3] + (m[4] || '');
+  return { ...k, from, to: from + text.length, text, num: parseFloat(m[3]) };
+}
+
 /** Faixa do controle: de um passo (ou do dobro negativo) até o dobro do valor; passo pelas casas decimais. */
 export function knobRange(k) {
   let step = 10 ** -k.decimals;

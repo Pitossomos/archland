@@ -224,14 +224,12 @@ export class Editor {
   }
 
   /**
-   * Troca um trecho por um ajuste contínuo (controle deslizante): ajustes seguidos (menos de
-   * 0,5 s entre eles) viram um passo só de desfazer, como digitação; o cursor não se move.
+   * Troca um trecho por um ajuste contínuo (controle deslizante): ajustes seguidos no mesmo lugar
+   * (menos de 0,5 s entre eles) viram um passo só de desfazer; o cursor não se move. Sem userEvent:
+   * um evento de digitação abriria o autocompletar na posição do cursor.
    */
   adjustRange(start, end, text) {
-    this.view.dispatch({
-      changes: { from: start, to: end, insert: text },
-      annotations: Transaction.userEvent.of('input.type.knob'),
-    });
+    this.view.dispatch({ changes: { from: start, to: end, insert: text } });
   }
 
   /** Insere `text` numa linha nova depois de `line`, com a mesma indentação (desfazível com Ctrl+Z). */
