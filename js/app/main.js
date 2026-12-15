@@ -16,9 +16,18 @@ import { EditorAssist } from './assist-ui.js';
 import { lintOf } from './verify.js';
 import { knobsOf, knobRange, knobText, relocateKnob, roomsOfPage, roomInfo, parseSpan, checkMarks } from './plan-tools.js';
 import { MODULES } from '../modules/registry.js';
+import { VersionHistory } from './history.js';
+import { HistoryPanel } from './history-ui.js';
+import { Gallery, ThumbService } from './gallery.js';
+import { parseLaunch, layoutFor, embedUrl, embedSnippet } from './launch.js';
 
 const $ = (id) => document.getElementById(id);
 const ws = new Workspace();
+const versions = new VersionHistory();
+// ?embed (só o desenho, nada gravado no navegador), ?ex=, ?view=, ?theme=, ?layout=
+const launch = parseLaunch(location.search, location.hash, THEME_NAMES);
+const EMBED = launch.embed;
+document.body.classList.toggle('embed', EMBED);
 
 const state = {
   examples: [],
@@ -28,14 +37,18 @@ const state = {
   compileSeq: 0,
   lastGood: null,     // último resultado sem erros do arquivo aberto (desenho mantido enquanto há erros)
   remoteCache: new Map(),
-  view: pref('archland.view', 'plan'),            // 'plan' | '3d' | 'iso' | 'axon'
+  view: launch.view || pref('archland.view', 'plan'), // 'plan' | '3d' | 'iso' | 'axon'
   overlay: pref('archland.overlay', '') === '1',  // sobreposição de circulação na planta
-  theme: pref('archland.theme', ''),              // tema do compilador por cima do do arquivo ('' = do arquivo)
+  theme: launch.theme || pref('archland.theme', ''), // tema do compilador por cima do do arquivo ('' = do arquivo)
+  // painéis: 'code' | 'split' | 'view'; quem chega pela primeira vez vê o desenho
+  layout: launch.layout || pref('archland.layout', ws.current ? 'split' : 'view'),
   checks: pref('archland.checks', '') === '1',    // avisos do lint marcados no desenho
-  knobsOpen: pref('archland.knobs', '1') === '1', // painel de ajustes aberto (quando há variáveis)
+  openedText: null,   // código do arquivo quando foi aberto (vai ao histórico na primeira edição)
+  knobsOpen: !EMBED && pref('archland.knobs', '1') === '1', // painel de ajustes aberto (quando há variáveis)
 };
-function pref(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (e) { return dflt; } }
-function setPref(key, v) { try { localStorage.setItem(key, v); } catch (e) { /* ignora */ } }
+// incorporado em outra página: não lê nem grava as preferências de quem vê
+function pref(key, dflt) { if (EMBED) return dflt; try { return localStorage.getItem(key) || dflt; } catch (e) { return dflt; } }
+function setPref(key, v) { if (EMBED) return; try { localStorage.setItem(key, v); } catch (e) { /* ignora */ } }
 
 const TEMPLATE = `# Nova planta — ArchLang
 # Medidas em mm. Origem no canto superior esquerdo; +y para baixo.
@@ -84,7 +97,7 @@ const baseName = () => {
   return k.replace(/^(ex|ws):/, '').replace(/^.*\//, '').replace(/\.arch$/i, '') || 'planta';
 };
 const isExample = () => state.key && state.key.startsWith('ex:');
-const storeKey = () => (isExample() ? 'examples/' + state.key.slice(3) : state.key ? state.key.slice(3) : null);
+const storeKey = () => (EMBED ? null : isExample() ? 'examples/' + state.key.slice(3) : state.key ? state.key.slice(3) : null);
 
 // ---------------------------------------------------------------- editor e visualizador
 // autocompletar, documentação, assinatura, definição, renomear, correções e formatador (compilador oficial)
@@ -114,7 +127,8 @@ const viewer = new Viewer({
   empty: $('viewer-empty'),
   tooltip: $('tooltip'),
   info: $('view-info'),
-  onPick: (line) => editor.goTo(line),
+  // só com o desenho na tela, o cursor vai para a linha sem tirar o foco do desenho
+  onPick: (line) => editor.goTo(line, 1, { focus: document.body.dataset.layout !== 'view' }),
   describe: (g) => describeElement(g),
 });
 
@@ -324,7 +338,14 @@ $('zoom-fit').onclick = () => viewer.fit();
 function saveNow() {
   const k = storeKey();
   if (!k) return;
-  ws.put(k, editor.value, isExample() ? { example: true } : {});
+  // primeira edição de um exemplo intacto: o código de quando foi aberto entra antes no histórico
+  if (state.openedText != null && state.openedText !== editor.value && !versions.list(k).length) versions.add(k, state.openedText, { label: 'como estava ao abrir' });
+  // o histórico divide o localStorage com os arquivos: se faltar espaço, ele cede versões antigas
+  let saved = ws.put(k, editor.value, isExample() ? { example: true } : {});
+  for (let i = 0; !saved && i < 500 && versions.freeSpace(); i++) saved = ws.save();
+  if (!saved) toast('Não foi possível salvar neste navegador (armazenamento cheio): baixe o .arch para não perder o trabalho.', 7000);
+  thumbStamp++; // um módulo importado pode ter mudado: miniaturas de quem importa são refeitas
+  versions.add(k, editor.value, { auto: true }); // no máximo uma versão automática a cada 5 min
   ws.current = state.key;
   refreshFileState();
   refreshSelect();
@@ -371,6 +392,12 @@ async function fetchText(url) {
   return t;
 }
 
+/** Código de um arquivo pela chave ('ex:…' ou 'ws:…'): o editado no navegador ou o exemplo publicado. */
+async function readKey(key) {
+  if (key.startsWith('ex:')) return ws.get('examples/' + key.slice(3)) ?? (await fetchText('examples/' + key.slice(3)));
+  return ws.get(key.slice(3));
+}
+
 async function openKey(key) {
   persist.flush();
   compileSoon.cancel();
@@ -391,7 +418,10 @@ async function openKey(key) {
   state.key = key;
   state.page = 0;
   state.lastGood = null;
+  state.openedText = text;
   ws.current = key;
+  // o código ao abrir entra no histórico (exemplo intacto não: “Restaurar exemplo” já o traz de volta)
+  if (!isExample() || ws.has(storeKey())) versions.add(storeKey(), text, { auto: true });
   editor.value = text;
   refreshSelect();
   refreshFileState();
@@ -404,7 +434,8 @@ const compileSoon = debounce(() => runCompile(), 350);
 const compiler = new CompileClient();
 
 async function fetchModule(p) {
-  // ordem: arquivo do usuário → exemplo editado → exemplo publicado no site
+  // ordem: arquivo do usuário → exemplo editado → exemplo publicado no site (incorporado: só o publicado)
+  if (EMBED) { try { return await fetchText('examples/' + p); } catch (e) { return null; } }
   const own = ws.get(p);
   if (own != null) return own;
   const ex = ws.get('examples/' + p);
@@ -618,7 +649,7 @@ for (const id of ['panel-data', 'panel-diag', 'panel-verify']) {
     const row = e.target.closest('[data-line]');
     if (!row) return;
     const line = +row.dataset.line;
-    if (line > 0) editor.goTo(line, +(row.dataset.col || 1));
+    if (line > 0) { revealCode(); editor.goTo(line, +(row.dataset.col || 1)); }
   });
 }
 
@@ -654,10 +685,7 @@ const verify = new VerifyPanel({
     for (const f of ws.list()) if (!f.example && !f.name.startsWith('examples/')) list.push({ key: 'ws:' + f.name, title: `arquivo: ${f.name}` });
     return list.filter((f) => f.key !== state.key);
   },
-  readFile: async (key) => {
-    if (key.startsWith('ex:')) return ws.get('examples/' + key.slice(3)) ?? (await fetchText('examples/' + key.slice(3)));
-    return ws.get(key.slice(3));
-  },
+  readFile: readKey,
   originalOf: async () => (isExample() ? fetchText('examples/' + state.key.slice(3)) : null),
   source: () => editor.value,
   refresh: async () => { compileSoon.cancel(); await runCompile(); return state.result; },
@@ -693,6 +721,9 @@ function setupMenu(btnId, menuId) {
 }
 setupMenu('btn-export', 'export-menu');
 setupMenu('btn-more', 'more-menu');
+setupMenu('btn-share', 'share-menu');
+// celular: Novo, Abrir e Baixar ficam no menu ⋯
+for (const b of document.querySelectorAll('[data-proxy]')) b.addEventListener('click', () => $(b.dataset.proxy).click());
 document.addEventListener('click', () => { for (const m of document.querySelectorAll('.menu-list')) m.hidden = true; });
 
 function uniqueName(base) {
@@ -708,6 +739,7 @@ $('btn-new').onclick = () => {
   const n = uniqueName(name.trim());
   ws.put(n, TEMPLATE);
   openKey('ws:' + n);
+  revealCode();
 };
 
 $('btn-open').onclick = () => $('file-input').click();
@@ -719,6 +751,7 @@ $('file-input').addEventListener('change', async (e) => {
   const n = uniqueName(file.name.replace(/\.(txt)$/i, '.arch'));
   ws.put(n, text);
   await openKey('ws:' + n);
+  revealCode();
   toast(`Aberto: ${n}`);
 });
 
@@ -731,13 +764,15 @@ $('btn-rename').onclick = () => {
   if (!to || to === from) return;
   const n = to.endsWith('.arch') ? to : to + '.arch';
   if (!ws.rename(from, n)) { toast('Já existe um arquivo com esse nome.'); return; }
+  versions.renameFile(from, n);
   state.key = 'ws:' + n;
   refreshSelect();
 };
 $('btn-restore').onclick = async () => {
   if (!isExample()) { toast('Disponível apenas para exemplos.'); return; }
   if (!ws.has(storeKey())) { toast('Este exemplo não foi editado.'); return; }
-  if (!confirm('Descartar suas alterações e restaurar o exemplo original?')) return;
+  if (!confirm('Descartar suas alterações e restaurar o exemplo original? (o código atual fica no histórico de versões)')) return;
+  versions.add(storeKey(), editor.value, { label: 'antes de restaurar o exemplo' });
   ws.remove(storeKey());
   await openKey(state.key);
   toast('Exemplo restaurado.');
@@ -745,8 +780,9 @@ $('btn-restore').onclick = async () => {
 $('btn-delete').onclick = async () => {
   if (isExample()) { toast('Exemplos não podem ser excluídos (use Restaurar).'); return; }
   const n = state.key.slice(3);
-  if (!confirm(`Excluir "${n}" deste navegador?`)) return;
+  if (!confirm(`Excluir "${n}" e o seu histórico de versões deste navegador?`)) return;
   ws.remove(n);
+  versions.removeFile(n);
   await openKey('ex:' + state.examples[0].file);
 };
 $('btn-format').onclick = () => assist.format();
@@ -784,12 +820,13 @@ async function codeTool(kind) {
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok' || !can) return;
     if (editor.value !== src) { toast('O código mudou com o diálogo aberto: nada foi aplicado.'); return; }
+    versions.add(storeKey(), src, { label: `antes de: ${title}` });
     assist.applyText(res.source, `${title}: ${(res.changes || []).length} mudança(s) aplicada(s). Ctrl+Z desfaz.`);
   };
   dlg.showModal();
 }
 
-$('btn-share').onclick = async () => {
+$('btn-share-link').onclick = async () => {
   const frag = await encodeShare(editor.value);
   const url = `${location.origin}${location.pathname}#${frag}`;
   if (url.length > 60000) toast('Aviso: o link ficou muito longo e pode não abrir em todos os navegadores.', 4000);
@@ -930,11 +967,147 @@ $('btn-playground').onclick = async () => {
   if (imports) toast('O playground recebe só este arquivo: os módulos importados (import) não vão junto.', 6000);
 };
 
+// ---------------------------------------------------------------- painéis (código / lado a lado / desenho)
+const narrowMq = matchMedia('(max-width: 860px)');
+/** Aplica o layout escolhido (em tela estreita não há “lado a lado”; incorporado, só o desenho). */
+function applyLayout() {
+  const eff = EMBED ? 'view' : layoutFor(state.layout, narrowMq.matches);
+  const was = document.body.dataset.layout;
+  document.body.dataset.layout = eff;
+  for (const b of document.querySelectorAll('#layout-switch [data-layout]')) b.setAttribute('aria-pressed', String(b.dataset.layout === eff));
+  if (was && was !== eff) {
+    editor.view.requestMeasure();
+    // marcas das verificações medidas com o desenho oculto: refaz ao mostrar
+    if (eff !== 'code' && activeTab() === 'plan' && state.result && state.result.ok && state.view === 'plan') requestAnimationFrame(() => markChecks(state.result));
+  }
+  return eff;
+}
+function setLayout(l) {
+  state.layout = l;
+  setPref('archland.layout', l);
+  const eff = applyLayout();
+  if (eff === 'code') editor.view.focus();
+}
+/** Mostra o código (para ir a uma linha) quando só o desenho está na tela. */
+function revealCode() {
+  if (document.body.dataset.layout === 'view') setLayout(narrowMq.matches ? 'code' : 'split');
+}
+for (const b of document.querySelectorAll('#layout-switch [data-layout]')) b.addEventListener('click', () => setLayout(b.dataset.layout));
+narrowMq.addEventListener('change', applyLayout);
+applyLayout();
+
+// ---------------------------------------------------------------- galeria e histórico de versões
+// miniaturas num compilador (worker) só delas, criado na primeira vez: não disputam com o editor
+let thumbCompiler = null;
+let thumbStamp = 0;
+const thumbs = new ThumbService({
+  keyOf: (src) => (importSpecs(src).length ? `${thumbStamp}\u0000${src}` : src),
+  compile: (src) => {
+    thumbCompiler = thumbCompiler || new CompileClient();
+    return thumbCompiler.compile(src, { fetchModule, view: 'plan', overlays: [], theme: '' });
+  },
+});
+const myFiles = () => ws.list().filter((f) => !f.example && !f.name.startsWith('examples/'));
+const gallery = new Gallery({
+  dialog: $('gallery'),
+  thumbs,
+  current: () => state.key,
+  readText: readKey,
+  onOpen: (key) => { if (key !== state.key) openKey(key); },
+  items: () => [
+    ...myFiles().map((f) => ({ key: 'ws:' + f.name, title: f.name, name: f.name, kind: 'file', updated: f.updated })),
+    ...state.examples.map((x) => ({ key: 'ex:' + x.file, title: x.title, desc: x.desc, name: x.file, kind: 'example', edited: ws.has('examples/' + x.file) })),
+  ],
+});
+$('btn-gallery').onclick = () => { persist.flush(); gallery.open(); };
+
+const historyPanel = new HistoryPanel({
+  dialog: $('history-dialog'),
+  history: versions,
+  thumbs,
+  toast,
+  fileKey: () => storeKey(),
+  fileTitle: () => (isExample() ? `exemplo ${state.key.slice(3)}` : state.key ? state.key.slice(3) : ''),
+  source: () => editor.value,
+  restore: (text, msg) => assist.applyText(text, msg),
+});
+$('btn-history').onclick = () => { persist.flush(); historyPanel.open(); };
+
+// ---------------------------------------------------------------- incorporar (iframe)
+let embedFrag = null;
+function refreshEmbed() {
+  const pristine = isExample() && !ws.has(storeKey());
+  const url = embedUrl(location.href, {
+    frag: pristine ? null : embedFrag,
+    example: pristine ? state.key.slice(3) : null,
+    view: state.view,
+    theme: THEME_NAMES.includes(state.theme) ? state.theme : null,
+  });
+  const h = Math.min(1600, Math.max(240, +$('embed-height').value || 480));
+  $('embed-code').value = embedSnippet(url, (state.result && state.result.title) || 'Planta ArchLang', h);
+  $('embed-preview').href = url;
+  const notes = [];
+  if (pristine) notes.push('Exemplo sem edições: o link aponta para o arquivo publicado no site.');
+  if (!isExample() && importSpecs(editor.value).length) notes.push('Os módulos importados (import) são lidos dos exemplos publicados no site; arquivos seus importados não vão junto.');
+  if (url.length > 8000) notes.push(`Link longo (${url.length} caracteres): algumas plataformas podem cortá-lo.`);
+  $('embed-note').textContent = notes.join(' ');
+}
+$('btn-embed').onclick = async () => {
+  embedFrag = await encodeShare(editor.value);
+  refreshEmbed();
+  $('embed-dialog').showModal();
+  $('embed-code').select();
+};
+$('embed-height').addEventListener('input', refreshEmbed);
+$('embed-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('embed-code').value);
+    toast('Código de incorporação copiado.');
+    $('embed-dialog').close();
+  } catch (e) {
+    $('embed-code').select();
+    toast('Não foi possível copiar: selecione o texto e use Ctrl+C.');
+  }
+};
+
+/** Modo incorporado: abre o código do link (ou um exemplo publicado) sem tocar no navegador de quem vê. */
+async function initEmbed() {
+  let text = null;
+  // “Abrir no Archland”: o mesmo código (ou exemplo), com a vista e o tema do iframe
+  const q = new URLSearchParams();
+  let hash = '';
+  try {
+    if (launch.shared) { text = await decodeShare(location.hash); hash = location.hash; }
+    else if (launch.example && state.examples.some((x) => x.file === launch.example)) {
+      text = await fetchText('examples/' + launch.example);
+      q.set('ex', launch.example);
+    }
+  } catch (e) {
+    viewer.show(null);
+    $('viewer-empty').textContent = `Não foi possível abrir a planta: ${e.message || e}.`;
+    $('viewer-empty').hidden = false;
+    return;
+  }
+  if (launch.view) q.set('view', launch.view);
+  if (launch.theme) q.set('theme', launch.theme);
+  const link = $('embed-open');
+  link.href = location.pathname + (q.toString() ? '?' + q : '') + hash;
+  link.hidden = false;
+  if (text == null) {
+    $('viewer-empty').textContent = 'Nada para mostrar: o link não traz código (#z=…) nem um exemplo (?ex=…).';
+    $('viewer-empty').hidden = false;
+    return;
+  }
+  state.key = launch.example && !launch.shared ? 'ex:' + launch.example : null;
+  editor.value = text;
+  await runCompile({ fit: true });
+}
+
 // ---------------------------------------------------------------- divisor redimensionável
 (function splitter() {
   const sp = $('splitter');
   const pane = document.querySelector('.editor-pane');
-  const saved = localStorage.getItem('archland.split');
+  const saved = pref('archland.split', '');
   if (saved) pane.style.width = saved;
   let dragging = false;
   sp.addEventListener('pointerdown', (e) => { dragging = true; sp.classList.add('dragging'); sp.setPointerCapture(e.pointerId); });
@@ -948,7 +1121,7 @@ $('btn-playground').onclick = async () => {
     if (!dragging) return;
     dragging = false;
     sp.classList.remove('dragging');
-    try { localStorage.setItem('archland.split', pane.style.width); } catch (e) { /* ignora */ }
+    setPref('archland.split', pane.style.width);
     if (viewer.fitted) viewer.fit();
   };
   sp.addEventListener('pointerup', stop);
@@ -971,6 +1144,7 @@ async function init() {
     state.examples = [];
     toast('Não foi possível carregar a lista de exemplos.', 4000);
   }
+  if (EMBED) { await initEmbed(); return; }
   // link compartilhado tem prioridade
   if (/^#(z|t)=/.test(location.hash)) {
     try {
@@ -987,6 +1161,13 @@ async function init() {
       toast(`Link compartilhado inválido: ${e.message || e}.`, 5000);
     }
   }
+  // ?ex=<arquivo>: abre um exemplo pelo link (e limpa o endereço)
+  if (launch.example && state.examples.some((x) => x.file === launch.example)) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    await openKey('ex:' + launch.example);
+    if (ws.has('examples/' + launch.example)) toast('Aberta a sua cópia editada deste exemplo (⋯ → Restaurar exemplo original traz a publicada).', 6000);
+    return;
+  }
   const cur = ws.current;
   const valid = cur && ((cur.startsWith('ex:') && state.examples.some((x) => 'ex:' + x.file === cur)) || (cur.startsWith('ws:') && ws.has(cur.slice(3))));
   if (valid) await openKey(cur);
@@ -997,5 +1178,5 @@ async function init() {
   }
 }
 
-window.archland = { Arch, compilePlan, compiler: COMPILER, worker: compiler, state, editor };
+window.archland = { Arch, compilePlan, compiler: COMPILER, worker: compiler, state, editor, versions };
 init();

@@ -20,6 +20,10 @@ import { StringStream } from '../vendor/codemirror/codemirror.js';
 import { CompileClient } from '../js/app/compile-client.js';
 import { knobsOf, knobRange, knobText, relocateKnob, roomsOfPage, roomInfo, parseSpan, checkMarks } from '../js/app/plan-tools.js';
 import { load3d, build3d, glbOf, refusalPt, warningPt, svgForView, PRESETS_PT } from '../js/app/view3d.js';
+import { VersionHistory, lineDiffStats, AUTO_EVERY_MS, MAX_PER_FILE, MAX_TOTAL_CHARS, HISTORY_KEY } from '../js/app/history.js';
+import { whenPt, diffText } from '../js/app/history-ui.js';
+import { parseLaunch, layoutFor, embedUrl, embedSnippet } from '../js/app/launch.js';
+import { filterItems, fold, ThumbService } from '../js/app/gallery.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -635,6 +639,103 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(s1 && s1.ok && s2 && s2.src.endsWith('# c') && c2.mode === 'main', 'cliente: falha do worker refaz o pendente aqui');
   const c3 = new CompileClient('x', undefined);
   ok(c3.mode === 'main' && (await c3.compile(src, { fetchModule })).ok, 'cliente: sem Worker, compila aqui');
+}
+
+// ---------------------------------------------------------------- histórico de versões, abertura por link, galeria
+{
+  const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
+  let t = 1_000_000;
+  const store = mem();
+  const h = new VersionHistory({ store, now: () => t });
+  ok(h.add('a.arch', 'v1', { auto: true }), 'histórico: primeira versão automática grava');
+  t += 1000;
+  ok(!h.add('a.arch', 'v2', { auto: true }), 'histórico: automática antes de 5 min não grava');
+  ok(!h.add('a.arch', 'v1', { auto: true }), 'histórico: código igual à última não grava');
+  t += AUTO_EVERY_MS;
+  ok(h.add('a.arch', 'v2', { auto: true }) && h.list('a.arch').length === 2, 'histórico: automática depois de 5 min grava');
+  t += 10;
+  const lab = h.add('a.arch', 'v3', { label: 'antes de reparar' });
+  ok(lab && lab.label === 'antes de reparar' && !lab.auto, 'histórico: versão com rótulo grava mesmo dentro dos 5 min');
+  ok(h.list('a.arch')[0].text === 'v3', 'histórico: lista da mais nova para a mais antiga');
+  const same = h.add('a.arch', 'v3', { label: 'outra' });
+  ok(same === null, 'histórico: rótulo em código já guardado com rótulo não duplica');
+  const h2 = new VersionHistory({ store, now: () => t });
+  ok(h2.list('a.arch').length === 3, 'histórico: persiste no armazenamento');
+  ok(JSON.parse(store.getItem(HISTORY_KEY)).files['a.arch'].length === 3, 'histórico: chave própria no localStorage');
+  h.renameFile('a.arch', 'b.arch');
+  ok(!h.list('a.arch').length && h.list('b.arch').length === 3, 'histórico: renomear leva as versões');
+  ok(h.remove('b.arch', h.list('b.arch')[0].id) && h.list('b.arch').length === 2, 'histórico: excluir uma versão');
+  h.removeFile('b.arch');
+  ok(!h.list('b.arch').length, 'histórico: excluir o arquivo apaga o histórico');
+  const hr = new VersionHistory({ store: mem(), now: () => t });
+  hr.add('r', 'v1', { auto: true }); t += AUTO_EVERY_MS + 1;
+  hr.add('r', 'v2', { auto: true });
+  const relabel = hr.add('r', 'v2', { label: 'marco' });
+  ok(relabel && relabel.label === 'marco' && relabel.auto === false, 'histórico: rótulo numa versão automática a torna não descartável primeiro');
+  ok(hr.freeSpace() && hr.list('r').length === 1 && hr.list('r')[0].label === 'marco', 'histórico: freeSpace descarta a automática mais antiga');
+  // limite por arquivo: as automáticas mais antigas saem primeiro, as com rótulo ficam
+  const hl = new VersionHistory({ store: mem(), now: () => t });
+  hl.add('c', 'manual', { label: 'marco' });
+  for (let i = 0; i < MAX_PER_FILE + 5; i++) { t += AUTO_EVERY_MS + 1; hl.add('c', 'auto ' + i, { auto: true }); }
+  const cl = hl.list('c');
+  ok(cl.length === MAX_PER_FILE && cl.some((v) => v.label === 'marco') && !cl.some((v) => v.text === 'auto 0'), 'histórico: limite por arquivo mantém as versões com rótulo');
+  // limite total e cota estourada
+  const big = 'x'.repeat(Math.ceil(MAX_TOTAL_CHARS / 3));
+  const ht = new VersionHistory({ store: mem(), now: () => t });
+  for (let i = 0; i < 5; i++) { t += AUTO_EVERY_MS + 1; ht.add('f' + i, big + i, { auto: true }); }
+  ok(ht.totalChars() <= MAX_TOTAL_CHARS && ht.list('f4').length === 1 && !ht.list('f0').length, 'histórico: teto total descarta as mais antigas');
+  let calls = 0;
+  const full = { getItem: () => null, setItem: (k, v) => { calls++; if (v.length > 200) throw new Error('QuotaExceededError'); } };
+  const hq = new VersionHistory({ store: full, now: () => t });
+  for (let i = 0; i < 4; i++) { t += AUTO_EVERY_MS + 1; hq.add('q', 'y'.repeat(60) + i, { auto: true }); }
+  ok(hq.list('q').length >= 1 && JSON.stringify(hq.data).length <= 200, 'histórico: cota estourada descarta versões antigas até caber');
+  ok(new VersionHistory({ store: { getItem: () => '{corrompido', setItem() {} } }).list('x').length === 0, 'histórico: dado corrompido vira histórico vazio');
+  // diferença por linhas
+  const d1 = lineDiffStats('a\nb\nc\nd', 'a\nB\nc\nd\ne');
+  ok(d1.added === 2 && d1.removed === 1 && !d1.approx, `diferença por linhas: +${d1.added} −${d1.removed}`);
+  ok(lineDiffStats('x', 'x').added === 0 && lineDiffStats('', 'a\nb').added === 2, 'diferença: igual e a partir do vazio');
+  const many = Array.from({ length: 2500 }, (_, i) => 'l' + i).join('\n');
+  const dm = lineDiffStats(many, many.replace('l7\n', 'L7\n').replace('l1900\n', 'L1900\n') + '\nfim');
+  ok(dm.added === 3 && dm.removed === 2, 'diferença: arquivo grande com poucas mudanças (prefixo/sufixo comuns)');
+  const da = lineDiffStats(Array.from({ length: 2100 }, (_, i) => 'a' + i).join('\n'), Array.from({ length: 2100 }, (_, i) => 'a' + (2099 - i)).join('\n'));
+  ok(da.approx && da.added === 0 && da.removed === 0, 'diferença: arquivo grande reordenado usa a contagem aproximada');
+  ok(diffText('a\nb', 'a\nb') === 'igual ao código atual' && diffText('a\nb', 'a\nc').includes('só nesta versão: 1'), 'texto da diferença');
+  ok(whenPt(1000, 1000 + 10e3) === 'agora' && whenPt(0, 5 * 60e3) === 'há 5 min' && whenPt(0, 2 * 3600e3) === 'há 2 h', 'tempo relativo em português');
+
+  // parâmetros de abertura
+  const L = parseLaunch('?embed&ex=00-introducao.arch&view=3d&theme=dark&layout=code', '#z=abc', THEME_NAMES);
+  ok(L.embed && L.example === '00-introducao.arch' && L.view === '3d' && L.theme === 'dark' && L.layout === 'code' && L.shared, 'abertura: todos os parâmetros');
+  const L2 = parseLaunch('?embed=0&ex=../segredo.arch&view=xx&theme=neon', '', THEME_NAMES);
+  ok(!L2.embed && L2.example === null && L2.view === null && L2.theme === null && !L2.shared, 'abertura: valores inválidos ignorados');
+  ok(parseLaunch('?ex=lib/x.arch').example === null && parseLaunch('?ex=..arch').example === null && parseLaunch('?ex=a.txt').example === null, 'abertura: exemplo só da pasta examples/');
+  ok(layoutFor('split', true) === 'view' && layoutFor('code', true) === 'code' && layoutFor('split', false) === 'split' && layoutFor('xx', false) === 'view', 'layout efetivo (celular sem lado a lado)');
+  const eu = embedUrl('https://x.github.io/archland/?ex=a.arch#z=old', { frag: 'z=NEW', view: '3d', theme: 'dark' });
+  ok(eu === 'https://x.github.io/archland/?embed=1&view=3d&theme=dark#z=NEW', `endereço de incorporação: ${eu}`);
+  ok(embedUrl('https://x.github.io/archland/', { example: '00-introducao.arch', view: 'plan' }) === 'https://x.github.io/archland/?embed=1&ex=00-introducao.arch', 'incorporação de exemplo publicado (vista padrão omitida)');
+  const sn = embedSnippet('https://x/?embed=1&a=1#z=Q', 'Casa "A" <b>', 500);
+  ok(sn.startsWith('<iframe src="https://x/?embed=1&amp;a=1#z=Q"') && sn.includes('title="Casa &quot;A&quot; &lt;b>"') && sn.includes('height="500"'), 'snippet do iframe escapado');
+  const rt = parseLaunch(new URL(eu).search, new URL(eu).hash, THEME_NAMES);
+  ok(rt.embed && rt.view === '3d' && rt.theme === 'dark' && rt.shared, 'incorporação: o endereço gerado é lido de volta');
+
+  // galeria
+  const items = [{ title: '03 · Portas e janelas', desc: 'Esquadrias' }, { title: 'casa.arch', name: 'casa.arch' }, { title: '06 · Circulação vertical', desc: 'Escadas e elevador' }];
+  ok(fold('Circulação ÁREA') === 'circulacao area', 'busca sem acentos');
+  ok(filterItems(items, 'circulacao').length === 1 && filterItems(items, 'ESCADAS elev').length === 1 && filterItems(items, '').length === 3 && filterItems(items, 'zzz').length === 0, 'filtro da galeria');
+  const srcs = [];
+  const ts = new ThumbService({ compile: async (src) => { srcs.push(src); return src === 'bad' ? { ok: false, pages: [], title: '' } : { ok: true, title: 'T', pages: [{ svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' }, { svg: '<svg/>' }] }; }, max: 2 });
+  const [a1, a2, b1] = await Promise.all([ts.thumb('p1'), ts.thumb('p1'), ts.thumb('bad')]);
+  ok(a1 === a2 && a1.ok && a1.url.startsWith('blob:') && a1.levels === 2 && !b1.ok && srcs.length === 2, 'miniaturas: memorizadas pelo código, uma compilação por texto');
+  let stamp = 0;
+  const tk = new ThumbService({ compile: async () => ({ ok: true, title: '', pages: [{ svg: '<svg/>' }] }), keyOf: (s) => `${stamp}|${s}` });
+  const k1 = await tk.thumb('m'); stamp++; const k2 = await tk.thumb('m');
+  ok(k1 !== k2 && tk.cache.size === 2, 'miniaturas: chave com a versão dos módulos refaz a miniatura');
+  await ts.thumb('p2'); await ts.thumb('p3');
+  ok(ts.cache.size === 2 && !ts.cache.has('p1'), 'miniaturas: cache limitado (LRU)');
+  // compilação real de uma miniatura (fila em série com o CompileClient)
+  const tc = new CompileClient(undefined, null);
+  const real = new ThumbService({ compile: (src) => tc.compile(src, { fetchModule: async (p) => read(p), view: 'plan', overlays: [], theme: '' }) });
+  const [r1, r2] = await Promise.all([real.thumb(read('00-introducao.arch')), real.thumb(read('06-circulacao-vertical.arch'))]);
+  ok(r1.ok && r2.ok && r2.levels > 1, 'miniaturas reais em série (o cliente coalescente não descarta nenhuma)');
 }
 
 // ---------------------------------------------------------------- interação na planta (knobs, medidas, verificações)

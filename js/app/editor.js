@@ -193,14 +193,14 @@ export class Editor {
   }
 
   /** Vai para a linha (e coluna), rolando até ela e destacando-a brevemente. */
-  goTo(line, col = 1) {
+  goTo(line, col = 1, { focus = true } = {}) {
     const doc = this.view.state.doc;
     const l = doc.line(Math.max(1, Math.min(doc.lines, Math.round(line) || 1)));
     const indent = /^\s*/.exec(l.text)[0].length;
     const pos = l.from + (col > 1 ? Math.min(col - 1, l.length) : indent);
     this.view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
     this.flash(l.from);
-    this.view.focus();
+    if (focus) this.view.focus();
   }
 
   /** Seleciona [start, end), rolando até lá e destacando a linha. */

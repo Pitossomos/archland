@@ -51,6 +51,24 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
   (caminhos da entrada a cada cômodo, gargalos e rotas).
 - Arquivos salvos no próprio navegador; abrir e baixar `.arch`; link de compartilhamento com o código
   embutido na URL, no mesmo formato do playground oficial (e botão para abrir o arquivo lá).
+- **Painéis**: *Código*, *Lado a lado* ou *Desenho* (quem chega pela primeira vez vê o desenho); no celular,
+  um painel por vez, barra compacta (Novo, Abrir e Baixar no menu ⋯) e ajustes num painel inferior.
+- **Galeria** de exemplos e arquivos com miniaturas da planta (compiladas num worker próprio) e filtro.
+- **Histórico de versões** por arquivo, no navegador: versões automáticas (ao abrir, a cada 5 min de edição
+  e antes de ações que trocam o código) e com rótulo, com miniatura, diferença por linhas, restaurar
+  (desfazível) e excluir; até 40 versões por arquivo e ~2 milhões de caracteres no total.
+- **Incorporar**: *Compartilhar → Incorporar em outra página* gera um `<iframe>` com `?embed`, que mostra só
+  o desenho (vista e tema escolhidos) e não grava nada no navegador de quem vê.
+
+### Endereços
+
+| Parâmetro | Efeito |
+|---|---|
+| `#z=…` | código comprimido no link (formato do playground oficial); abre como arquivo novo |
+| `?ex=00-introducao.arch` | abre um exemplo (a sua cópia editada, se houver uma neste navegador; no `?embed`, sempre o publicado) |
+| `?embed` | só o desenho, para `<iframe>` (com `#z=…` ou `?ex=…`) |
+| `?view=plan\|3d\|iso\|axon`, `?theme=blueprint\|mono\|dark\|presentation\|rendered` | vista e tema do desenho |
+| `?layout=code\|split\|view` | painéis |
 
 ### Exportações
 
@@ -140,6 +158,8 @@ js/app/engine.js             ponte com o compilador oficial (imports, compile, d
 js/app/exports.js            exportações (DXF, TXT, Plan JSON, CSVs, ZIP, documento de impressão)
 js/app/editor.js             editor (CodeMirror 6); arch-mode.js: realce, indentação e dobra da linguagem
 js/app/plan-tools.js         knobs, medidas do cômodo e marcas das verificações (funções puras)
+js/app/history.js            histórico de versões (funções puras); history-ui.js: janela do histórico
+js/app/gallery.js            galeria e miniaturas; launch.js: parâmetros do endereço e incorporação
 js/app/assist.js             assistência de edição (funções puras); assist-ui.js: ligação ao editor
 js/app/                      visualizador, painéis, verificação, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)

@@ -19,12 +19,18 @@
     <div class="file-controls">
       <label class="sr-only" for="file-select">Arquivo</label>
       <select id="file-select" title="Exemplos e arquivos salvos neste navegador"></select>
+      <button id="btn-gallery" title="Exemplos e arquivos com miniaturas">Galeria</button>
       <span id="file-state" class="file-state" title="Situação do arquivo"></span>
     </div>
+    <div class="layout-switch" id="layout-switch" role="group" aria-label="Painéis">
+      <button data-layout="code" title="Só o código">Código</button>
+      <button data-layout="split" title="Código e desenho lado a lado">Lado a lado</button>
+      <button data-layout="view" title="Só o desenho">Desenho</button>
+    </div>
     <nav class="actions" aria-label="Ações">
-      <button id="btn-new" title="Novo arquivo">Novo</button>
-      <button id="btn-open" title="Abrir arquivo .arch do computador">Abrir</button>
-      <button id="btn-download" title="Baixar o código (.arch)">Baixar .arch</button>
+      <button id="btn-new" class="wide-only" title="Novo arquivo">Novo</button>
+      <button id="btn-open" class="wide-only" title="Abrir arquivo .arch do computador">Abrir</button>
+      <button id="btn-download" class="wide-only" title="Baixar o código (.arch)">Baixar .arch</button>
       <div class="menu">
         <button id="btn-export" aria-haspopup="true" title="Exportar desenho e dados">Exportar ▾</button>
         <div class="menu-list" id="export-menu" hidden>
@@ -45,10 +51,22 @@
           <button data-export="json" title="Saída completa do describe oficial">Modelo describe (JSON)</button>
         </div>
       </div>
-      <button id="btn-share" title="Copiar link com o código embutido">Compartilhar</button>
+      <div class="menu">
+        <button id="btn-share" aria-haspopup="true" title="Link, incorporação e playground oficial"><span class="wide-only">Compartilhar</span><span class="narrow-only">Link</span> ▾</button>
+        <div class="menu-list right" id="share-menu" hidden>
+          <button id="btn-share-link" title="Link com o código embutido: quem abrir verá este código">Copiar link</button>
+          <button id="btn-embed" title="Código HTML (iframe) que mostra só o desenho, para colocar em outra página">Incorporar em outra página…</button>
+          <button id="btn-playground" title="Abre este código no playground oficial (playground.archlang.uk)">Abrir no playground oficial ↗</button>
+        </div>
+      </div>
       <div class="menu">
         <button id="btn-more" aria-haspopup="true" title="Mais opções">⋯</button>
         <div class="menu-list right" id="more-menu" hidden>
+          <button class="narrow-only" data-proxy="btn-new">Novo arquivo</button>
+          <button class="narrow-only" data-proxy="btn-open">Abrir arquivo do computador</button>
+          <button class="narrow-only" data-proxy="btn-download">Baixar .arch</button>
+          <hr class="narrow-only">
+          <button id="btn-history" title="Versões guardadas deste arquivo neste navegador">Histórico de versões…</button>
           <button id="btn-rename">Renomear arquivo</button>
           <button id="btn-restore">Restaurar exemplo original</button>
           <button id="btn-delete">Excluir arquivo salvo</button>
@@ -58,8 +76,6 @@
           <button id="btn-repair" title="Afasta móveis e louças sobrepostos ou que bloqueiam portas (repair)">Reparar mobiliário…</button>
           <button id="btn-finish-furnish" title="Mobília os cômodos vazios conforme o uso (finish furnish)">Completar mobiliário…</button>
           <button id="btn-finish-sheet" title="Papel, escala, cotas, quadro de áreas, legenda e carimbo (finish sheet)">Completar folha…</button>
-          <hr>
-          <button id="btn-playground" title="Abre este código no playground oficial (playground.archlang.uk)">Abrir no playground oficial ↗</button>
         </div>
       </div>
       <input type="file" id="file-input" accept=".arch,.txt,text/plain" hidden>
@@ -137,6 +153,7 @@
         </div>
         <div class="stage-levels" id="stage-levels" hidden role="group" aria-label="Pavimento exibido"></div>
         <div class="knobs" id="knobs" hidden role="group" aria-label="Ajustes das variáveis"></div>
+        <a class="embed-open" id="embed-open" hidden target="_blank" rel="noopener">Abrir no Archland ↗</a>
         </div>
       </div>
 
@@ -156,6 +173,37 @@
       <div id="assist-dialog-body" class="assist-dialog-body"></div>
       <div class="assist-dialog-actions"><button value="cancel">Cancelar</button> <button value="ok" id="assist-dialog-ok" class="primary">Aplicar</button></div>
     </form>
+  </dialog>
+
+  <dialog id="gallery" class="gallery-dialog" aria-labelledby="gallery-title">
+    <div class="dlg-head">
+      <h3 id="gallery-title">Galeria</h3>
+      <input type="search" placeholder="Filtrar por nome ou assunto…" aria-label="Filtrar">
+      <form method="dialog"><button aria-label="Fechar">✕</button></form>
+    </div>
+    <div class="gallery-grid"></div>
+  </dialog>
+
+  <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+    <div class="dlg-head">
+      <h3 id="history-title">Histórico de versões <span class="hint h-file"></span></h3>
+      <button class="small h-save" title="Guarda o código atual como uma versão com rótulo">Guardar versão agora</button>
+      <form method="dialog"><button aria-label="Fechar">✕</button></form>
+    </div>
+    <p class="hint">Versões guardadas só neste navegador. Restaurar troca o código (Ctrl+Z desfaz) e guarda antes o código atual.</p>
+    <div class="h-body"><div class="h-list" role="listbox" aria-label="Versões"></div><div class="h-preview"></div></div>
+  </dialog>
+
+  <dialog id="embed-dialog" class="embed-dialog" aria-labelledby="embed-title">
+    <div class="dlg-head">
+      <h3 id="embed-title">Incorporar em outra página</h3>
+      <form method="dialog"><button aria-label="Fechar">✕</button></form>
+    </div>
+    <p class="hint">Cole este código HTML numa página (blog, wiki, Notion e similares). Ele mostra só o desenho, com a vista e o tema escolhidos agora; o código da planta vai no próprio link e nada é gravado no navegador de quem vê.</p>
+    <div class="row"><label>Altura <input type="number" id="embed-height" min="240" max="1600" step="20" value="480"> px</label></div>
+    <textarea id="embed-code" readonly rows="5"></textarea>
+    <p class="hint" id="embed-note"></p>
+    <div class="assist-dialog-actions"><a id="embed-preview" target="_blank" rel="noopener">Pré-visualizar ↗</a> <span class="spacer"></span><button id="embed-copy" class="primary">Copiar</button></div>
   </dialog>
 
   <noscript>Este site precisa de JavaScript habilitado.</noscript>
