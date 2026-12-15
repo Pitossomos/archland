@@ -2,6 +2,8 @@
 // O pacote (≈ 750 KiB) só é baixado quando a vista 3D ou a exportação GLB é usada.
 // Mesmo fluxo do playground oficial: adaptPlan → buildMesh → viewMesh → replayPayload → mountReplay.
 
+import { plainPages } from './engine.js';
+
 const VIEW_LIB = '../../vendor/archlang3d/view.js';
 const GLB_LIB = '../../vendor/archlang3d/glb.js';
 
@@ -257,7 +259,7 @@ export class View3D {
       const meshView = lib.viewMesh(model.mesh, this.view);
       const payload = lib.replayPayload(meshView, {
         title: this.result.title || 'Planta',
-        svg: svgForView(this.result.pages, model.levels, this.view),
+        svg: svgForView(plainPages(this.result), model.levels, this.view), // desenho claro, sem tema da tela
         width: w,
         height: h,
         seconds: this.seconds,

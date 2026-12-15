@@ -154,6 +154,9 @@ function lineOfIdIn(svg, at, instanceLine) {
 /** Vistas axonométricas do compilador oficial (ilustrativas). */
 export const VIEWS = ['iso', 'axon'];
 
+/** Temas de desenho do compilador (THEMES): por cima do tema do próprio arquivo. */
+export const THEME_NAMES = Object.keys(Arch.THEMES || {});
+
 /**
  * Compila um arquivo com o compilador oficial e reúne o que a interface usa.
  * @param {string} src
@@ -161,13 +164,27 @@ export const VIEWS = ['iso', 'axon'];
  *   fetchModule?: (p: string) => Promise<string|null>,
  *   view?: 'plan'|'iso'|'axon',     // vista extra (axonométrica), além da planta
  *   overlays?: Array<'circulation'>, // sobreposições desenhadas sobre a planta
+ *   theme?: string,                  // tema do compilador (THEMES) por cima do do arquivo; '' = o do arquivo
  * }} [opts]
  */
-export async function compilePlan(src, { fetchModule = async () => null, view = 'plan', overlays = [] } = {}) {
+export async function compilePlan(src, { fetchModule = async () => null, ...opts } = {}) {
   const t0 = (globalThis.performance || Date).now();
-  const { files, parents, world } = await buildWorld(src, fetchModule);
+  const { files, parents } = await buildWorld(src, fetchModule);
+  const r = hydrate(compileCore(src, files, parents, opts), { files, parents });
+  r.ms = (globalThis.performance || Date).now() - t0;
+  return r;
+}
+
+/**
+ * Parte da compilação que só produz dados (clonáveis): roda no Web Worker ou aqui mesmo.
+ * `files`/`parents` vêm de `buildWorld` (lido no thread principal, que tem o armazenamento local).
+ */
+export function compileCore(src, files, parents, { view = 'plan', overlays = [], theme = '' } = {}) {
+  const t0 = (globalThis.performance || Date).now();
+  const world = Arch.makeVirtualWorld(files);
+  const themeOpt = theme && Arch.THEMES && Arch.THEMES[theme] ? { theme: Arch.THEMES[theme] } : {};
   // onError: 'svg' devolve um cartão de erro desenhado quando a planta não compila
-  const res = Arch.compile(src, { annotate: true, world, onError: 'svg' });
+  const res = Arch.compile(src, { annotate: true, world, onError: 'svg', ...themeOpt });
   const ok = res.errors.length === 0;
   let model = null;
   let describeError = '';
@@ -180,7 +197,6 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
     }
   }
   const at = lineIndex(src);
-  const instanceLine = instanceResolver(res.ast);
   // chave canônica ("./lib/a.arch" → "lib/a.arch"), como o compilador informa em `file`
   const importLine = new Map((res.ast?.imports || []).map((i) => [joinPath('', i.spec), i.line]));
 
@@ -223,7 +239,7 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
   let overlaid = null;
   if (ok && overlays.length) {
     try {
-      const o = Arch.compile(src, { annotate: true, world, overlays });
+      const o = Arch.compile(src, { annotate: true, world, overlays, ...themeOpt });
       if (!o.errors.length) overlaid = o.pages ? o.pages.map((p) => p.svg) : [o.svg];
     } catch (e) {
       console.error(e);
@@ -235,14 +251,13 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
     svg: p.svg,
     displaySvg: (overlaid && overlaid[i]) || p.svg,
     scene: p.scene,
-    lineOfId: lineOfIdIn(p.svg, at, instanceLine),
   }));
 
   // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
   let viewDrawing = null;
   if (ok && VIEWS.includes(view)) {
     try {
-      const v = Arch.compile(src, { world, view });
+      const v = Arch.compile(src, { world, view, ...themeOpt });
       if (!v.errors.length && v.svg) viewDrawing = { name: view, svg: v.svg, scene: v.scene };
     } catch (e) {
       console.error(e);
@@ -259,19 +274,60 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
     describeError,
     ast: res.ast || null,
     diagnostics,
-    files,
     view: viewDrawing,
-    optsKey: `${view}|${overlays.join(',')}`, // opções de desenho com que foi compilado
+    theme: themeOpt.theme ? theme : '',
+    optsKey: `${view}|${overlays.join(',')}|${themeOpt.theme ? theme : ''}`, // opções de desenho com que foi compilado
     src,
-    world,
-    lineOf: (offset) => at(offset).line,
-    /** Linha do import (no arquivo principal) por onde chega um módulo, ou 1. */
-    importLineOf: (file) => importLine.get(topModule(file, parents)) || 1,
-    /** Linha de um id em qualquer pavimento (o primeiro que o desenha). */
-    lineOfAnyId: (id) => { for (const p of pages) { const l = p.lineOfId(id); if (l) return l; } return 0; },
-    instanceLine,
-    ms: (globalThis.performance || Date).now() - t0,
+    scenes: true, // false quando as cenas ficaram no worker (não são clonáveis: ver ensureScenes)
+    coreMs: (globalThis.performance || Date).now() - t0,
   };
+}
+
+/** Acrescenta ao resultado de `compileCore` o World e as funções de posição (não clonáveis). */
+export function hydrate(core, { files, parents }) {
+  const r = core;
+  const at = lineIndex(r.src);
+  const instanceLine = instanceResolver(r.ast);
+  const importLine = new Map((r.ast?.imports || []).map((i) => [joinPath('', i.spec), i.line]));
+  for (const p of r.pages) p.lineOfId = lineOfIdIn(p.svg, at, instanceLine);
+  r.files = files;
+  r.world = Arch.makeVirtualWorld(files);
+  r.lineOf = (offset) => at(offset).line;
+  /** Linha do import (no arquivo principal) por onde chega um módulo, ou 1. */
+  r.importLineOf = (file) => importLine.get(topModule(file, parents)) || 1;
+  /** Linha de um id em qualquer pavimento (o primeiro que o desenha). */
+  r.lineOfAnyId = (id) => { for (const p of r.pages) { const l = p.lineOfId(id); if (l) return l; } return 0; };
+  r.instanceLine = instanceLine;
+  if (r.ms == null) r.ms = r.coreMs;
+  return r;
+}
+
+/**
+ * Desenhos das páginas sem o tema escolhido na tela (a animação 3D espera o desenho claro do
+ * compilador). Sem tema, são os próprios; com tema, compila uma vez e guarda no resultado.
+ */
+export function plainPages(r) {
+  if (!r || !r.theme) return r ? r.pages : [];
+  if (!r._plainPages) {
+    const res = Arch.compile(r.src, { annotate: true, world: r.world });
+    const svgs = res.pages ? res.pages.map((p) => p.svg) : [res.svg];
+    r._plainPages = r.pages.map((p, i) => ({ ...p, svg: svgs[i] || p.svg }));
+  }
+  return r._plainPages;
+}
+
+/**
+ * Cenas oficiais (Scene) das páginas, para DXF e TXT. As do worker não atravessam o postMessage
+ * (têm campos não enumeráveis): recompila aqui, uma vez, quando a exportação pede.
+ */
+export function ensureScenes(r) {
+  if (!r || r.scenes !== false || !r.ok) return r;
+  const themeOpt = r.theme && Arch.THEMES[r.theme] ? { theme: Arch.THEMES[r.theme] } : {};
+  const res = Arch.compile(r.src, { annotate: true, world: r.world, ...themeOpt });
+  const scenes = res.pages ? res.pages.map((p) => p.scene) : [res.scene];
+  r.pages.forEach((p, i) => { p.scene = scenes[i] || null; });
+  r.scenes = true;
+  return r;
 }
 
 /** Lê vendor/archlang/VERSION.json (no navegador) para mostrar a versão do compilador. */

@@ -1,5 +1,6 @@
 // Archland — aplicação: liga editor, compilador, visualizador, painéis e área de trabalho.
-import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs, buildWorld } from './engine.js';
+import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs, buildWorld, ensureScenes, THEME_NAMES } from './engine.js';
+import { CompileClient } from './compile-client.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
 import { View3D, HINT_PT, glbOf } from './view3d.js';
@@ -29,6 +30,7 @@ const state = {
   remoteCache: new Map(),
   view: pref('archland.view', 'plan'),            // 'plan' | '3d' | 'iso' | 'axon'
   overlay: pref('archland.overlay', '') === '1',  // sobreposição de circulação na planta
+  theme: pref('archland.theme', ''),              // tema do compilador por cima do do arquivo ('' = do arquivo)
   checks: pref('archland.checks', '') === '1',    // avisos do lint marcados no desenho
   knobsOpen: pref('archland.knobs', '1') === '1', // painel de ajustes aberto (quando há variáveis)
 };
@@ -398,6 +400,8 @@ async function openKey(key) {
 
 // ---------------------------------------------------------------- compilação
 const compileSoon = debounce(() => runCompile(), 350);
+// compilação num Web Worker (a interface não trava enquanto o compilador trabalha)
+const compiler = new CompileClient();
 
 async function fetchModule(p) {
   // ordem: arquivo do usuário → exemplo editado → exemplo publicado no site
@@ -413,6 +417,7 @@ const drawOpts = () => ({
   fetchModule,
   view: state.view,
   overlays: state.view === 'plan' && state.overlay ? ['circulation'] : [],
+  theme: THEME_NAMES.includes(state.theme) ? state.theme : '',
 });
 
 async function runCompile({ fit = false } = {}) {
@@ -422,12 +427,12 @@ async function runCompile({ fit = false } = {}) {
   const status = $('statusbar');
   let result;
   try {
-    result = await compilePlan(src, drawOpts());
-    if (seq !== state.compileSeq) return;
+    result = await compiler.compile(src, drawOpts());
+    if (seq !== state.compileSeq || !result) return; // null: pedido substituído por um mais novo
     // com erro, o desenho mantido precisa seguir a vista e a sobreposição escolhidas agora
     if (!result.ok && state.lastGood && state.lastGood.optsKey !== result.optsKey) {
-      const again = await compilePlan(state.lastGood.src, drawOpts());
-      if (seq !== state.compileSeq) return;
+      const again = await compiler.compile(state.lastGood.src, drawOpts());
+      if (seq !== state.compileSeq || !again) return;
       if (again.ok) { state.lastGood = again; redrawKept = true; }
       else state.lastGood.optsKey = result.optsKey; // módulo importado mudou: mantém o desenho, sem tentar de novo
     }
@@ -579,6 +584,12 @@ $('view-mode').addEventListener('change', (e) => {
   $('overlay-wrap').hidden = state.view !== 'plan';
   $('checks-wrap').hidden = state.view !== 'plan';
   runCompile({ fit: true });
+});
+$('render-theme').value = THEME_NAMES.includes(state.theme) ? state.theme : '';
+$('render-theme').addEventListener('change', (e) => {
+  state.theme = e.target.value;
+  setPref('archland.theme', state.theme);
+  runCompile();
 });
 $('overlay-circ').addEventListener('change', (e) => {
   state.overlay = e.target.checked;
@@ -804,6 +815,7 @@ async function exportAs(kind) {
   const sfx = levelSuffix(r.pages.length > 1 ? page : null);
   const view = state.view !== 'plan' && r.view ? r.view : null; // SVG/PNG/PDF seguem a vista exibida
   const shot3d = state.view === '3d' && view3d.handle; // na vista 3D, o PNG é o quadro exibido
+  if (['dxf', 'dxf-all', 'txt'].includes(kind)) ensureScenes(r); // as cenas não voltam do worker
   try {
     switch (kind) {
       case 'svg':
@@ -985,5 +997,5 @@ async function init() {
   }
 }
 
-window.archland = { Arch, compilePlan, compiler: COMPILER, state, editor };
+window.archland = { Arch, compilePlan, compiler: COMPILER, worker: compiler, state, editor };
 init();

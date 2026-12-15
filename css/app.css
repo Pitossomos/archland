@@ -13,8 +13,9 @@
   --ok: #1a7f37;
   --code-bg: #fbfaf8;
   --sel: rgba(47, 111, 176, 0.18);
-  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* fontes incluídas no site (vendor/fonts, OFL), com as do sistema como reserva */
+  --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --fs-code: 13px;
   --lh-code: 20px;
 }
@@ -24,6 +25,8 @@
 html, body { height: 100%; margin: 0; }
 body {
   font: 14px/1.45 var(--sans);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
   color: var(--ink);
   background: var(--bg);
   display: flex;
@@ -46,6 +49,10 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .spacer { flex: 1; }
 .hint { color: var(--muted); font-size: 12px; }
+/* números alinhados em tabelas, contadores e medidas; código sem ligaduras (mostra o texto como é) */
+table, .badge, .hint, .statusbar, .knob output, .tooltip { font-variant-numeric: tabular-nums; }
+h1, h2, h3, h4 { font-weight: 650; letter-spacing: -0.01em; }
+.cm-editor, code, pre, .knob { font-variant-ligatures: none; }
 
 /* barra superior */
 .topbar {
