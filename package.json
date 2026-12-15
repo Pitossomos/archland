@@ -6,11 +6,19 @@
   "type": "module",
   "scripts": {
     "test": "node tests/run.mjs",
-    "vendor": "node scripts/vendor-archlang.mjs",
+    "vendor": "node scripts/vendor-archlang.mjs && node scripts/vendor-libs.mjs",
     "start": "python3 -m http.server 8000"
   },
   "devDependencies": {
     "@chanmeng666/archlang": "1.74.0",
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
     "esbuild": "0.28.2"
   }
 }

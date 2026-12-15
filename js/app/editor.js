@@ -1,286 +1,255 @@
-// Editor leve: <textarea> transparente sobre um <pre> com realce de sintaxe,
-// numeração de linhas e marcação de erros/avisos por linha.
-import { STATEMENT_KEYWORDS, CLAUSE_WORDS, BUILTINS as BUILTIN_LIST } from './language.js';
+// Editor de código: CodeMirror 6 (vendor/codemirror) com a linguagem ArchLang (arch-mode.js).
+// Realce, números de linha, dobra de blocos, busca e substituição (Ctrl+F), desfazer/refazer,
+// diagnósticos do compilador sublinhados no texto e na margem, com as correções oficiais.
+import {
+  EditorView, EditorState, StateEffect, StateField, Decoration, Prec, keymap, lineNumbers, highlightActiveLine,
+  highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor,
+  history, historyKeymap, defaultKeymap, indentWithTab, isolateHistory, bracketMatching, indentOnInput, indentUnit,
+  foldGutter, foldKeymap, lintGutter, setDiagnostics, lintKeymap, search, searchKeymap, highlightSelectionMatches,
+  openSearchPanel, Transaction,
+} from '../../vendor/codemirror/codemirror.js';
+import { archlang, PHRASES_PT } from './arch-mode.js';
 
-const KEYWORDS = new Set([...STATEMENT_KEYWORDS, 'else', 'in', 'as', 'from']);
-const WORDS = new Set(CLAUSE_WORDS);
-const BUILTINS = new Set(BUILTIN_LIST);
+/** Edições feitas pelo site (correções, formatar, inserir, renomear): um passo de desfazer cada. */
+const SITE_EDIT = 'archland.site';
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** Realça uma linha (sem estado entre linhas: a linguagem não tem strings multilinha). */
-export function highlightLine(line) {
-  let out = '';
-  let i = 0;
-  const n = line.length;
-  while (i < n) {
-    const c = line[i];
-    if (c === '#') { out += `<span class="tk-c">${esc(line.slice(i))}</span>`; break; }
-    if (c === '"') {
-      let j = i + 1;
-      let s = '"';
-      let inner = '';
-      while (j < n && line[j] !== '"') {
-        if (line[j] === '{') {
-          let k = j;
-          let depth = 0;
-          while (k < n) { if (line[k] === '{') depth++; if (line[k] === '}') { depth--; if (depth === 0) break; } k++; }
-          inner += `<span class="tk-si">${esc(line.slice(j, k + 1))}</span>`;
-          j = k + 1;
-          continue;
-        }
-        inner += esc(line[j]);
-        j++;
-      }
-      s = `<span class="tk-s">"${inner}${j < n ? '"' : ''}</span>`;
-      out += s;
-      i = j + 1;
-      continue;
+// destaque passageiro da linha para onde o editor pulou (diagnóstico, clique no desenho…)
+const flashEffect = StateEffect.define();
+const flashField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (e.is(flashEffect)) deco = e.value == null ? Decoration.none : Decoration.set([Decoration.line({ class: 'cm-flash' }).range(e.value)]);
     }
-    if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(line[i + 1] || ''))) {
-      const m = /^[0-9]*\.?[0-9]+(?:e[+-]?\d+)?(?:mm|cm|m|ft|in)?(?:x(?=[0-9(]))?/.exec(line.slice(i));
-      const t = m ? m[0] : c;
-      out += `<span class="tk-n">${esc(t)}</span>`;
-      i += t.length;
-      continue;
-    }
-    if (/[A-Za-z_À-ɏ]/.test(c)) {
-      const m = /^[A-Za-z_À-ɏ][A-Za-z0-9_À-ɏ]*(?:-(?:of|left|right))?/.exec(line.slice(i));
-      const w = m[0];
-      const prev = line.slice(0, i).trimEnd();
-      let cls = '';
-      if (/id=$/.test(prev)) cls = 'tk-id';
-      else if (KEYWORDS.has(w)) cls = 'tk-k';
-      else if (BUILTINS.has(w)) cls = 'tk-b';
-      else if (WORDS.has(w)) cls = 'tk-w';
-      out += cls ? `<span class="${cls}">${esc(w)}</span>` : esc(w);
-      i += w.length;
-      continue;
-    }
-    if ('(){}[],:=<>+-*/%!.'.includes(c)) { out += `<span class="tk-o">${esc(c)}</span>`; i++; continue; }
-    out += esc(c);
-    i++;
-  }
-  return out;
-}
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
+/** Tema do editor sobre as cores do site (css/app.css). */
+const theme = EditorView.theme({
+  '&': { height: '100%', fontSize: 'var(--fs-code)', backgroundColor: 'var(--code-bg)', color: 'var(--ink)' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: 'var(--lh-code)' },
+  '.cm-content': { padding: '8px 0 40px', caretColor: 'var(--ink)' },
+  '.cm-gutters': { backgroundColor: '#f3f1ed', color: '#a3a09a', borderRight: '1px solid var(--line)' },
+  '.cm-activeLine': { backgroundColor: 'rgba(47, 111, 176, 0.05)' },
+  '.cm-activeLineGutter': { backgroundColor: 'rgba(47, 111, 176, 0.10)', color: 'var(--ink)' },
+  '&.cm-focused': { outline: '2px solid rgba(47, 111, 176, 0.55)', outlineOffset: '-2px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--sel)' },
+  '.cm-selectionMatch': { backgroundColor: 'rgba(47, 111, 176, 0.12)' },
+  '&.cm-focused .cm-matchingBracket': { backgroundColor: 'rgba(26, 127, 55, 0.18)', outline: '1px solid rgba(26, 127, 55, 0.5)' },
+  '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'rgba(180, 35, 24, 0.18)' },
+  '.cm-flash': { backgroundColor: 'rgba(47, 111, 176, 0.18)' },
+  '.cm-tooltip': { border: '1px solid var(--line)', borderRadius: '6px', backgroundColor: '#fff', boxShadow: '0 6px 20px rgba(0,0,0,.14)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', maxHeight: '15em' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'rgba(47, 111, 176, 0.16)', color: 'var(--ink)' },
+  '.cm-completionDetail': { color: 'var(--muted)', fontStyle: 'normal', fontFamily: 'var(--sans)', fontSize: '11px', marginLeft: '1.2em' },
+  '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '700' },
+  '.cm-completionInfo': { padding: '6px 10px', maxWidth: '360px' },
+  '.cm-diagnostic': { padding: '4px 8px 4px 6px' },
+  '.cm-diagnosticText': { whiteSpace: 'pre-wrap' },
+  '.cm-diagnosticSource': { fontFamily: 'var(--mono)', opacity: '0.75' },
+  '.cm-diagnostic-error': { borderLeft: '4px solid var(--err)' },
+  '.cm-diagnostic-warning': { borderLeft: '4px solid var(--warn)' },
+  '.cm-diagnostic-info': { borderLeft: '4px solid var(--info)' },
+  '.cm-diagnosticAction': { backgroundColor: 'var(--accent)', borderRadius: '4px', padding: '1px 8px', font: '12px var(--sans)' },
+  '.cm-panels': { backgroundColor: '#f7f5f1', color: 'var(--ink)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
+  '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--line)' },
+  '.cm-panel input, .cm-panel button, .cm-panel label': { fontSize: '12px' },
+  '.cm-foldPlaceholder': { backgroundColor: '#ece9e2', border: '1px solid var(--line)', color: 'var(--muted)', padding: '0 4px' },
+});
+
+/**
+ * Editor de código ArchLang.
+ * @param {{
+ *   parent: HTMLElement,
+ *   onChange?: (text: string) => void,       // texto mudou (digitação ou edição do site)
+ *   onCursor?: (line: number, col: number) => void,
+ *   onSave?: () => void, onRun?: () => void, // Ctrl+S e Ctrl+Enter
+ *   onFix?: (diag: object, fix: object) => void, // botão de correção num diagnóstico sublinhado
+ *   extensions?: any[],                      // assistência de edição (assist-ui.js)
+ * }} opts
+ */
 export class Editor {
-  constructor({ textarea, highlight, gutter, onChange, onCursor, onSave, onRun }) {
-    this.ta = textarea;
-    this.hl = highlight;
-    this.gutter = gutter;
+  constructor({ parent, onChange, onCursor, onSave, onRun, onFix, extensions = [] }) {
     this.onChange = onChange || (() => {});
     this.onCursor = onCursor || (() => {});
-    this.marks = new Map(); // linha → 'err' | 'warn'
-    this.flashLine = 0;
-    this.keyHook = null; // (e) => true quando a assistência (autocompletar etc.) tratou a tecla
-    this.programmatic = false; // true durante edições feitas pelo site (não abre o autocompletar)
-    this.ta.addEventListener('input', () => { this.render(); this.onChange(this.value); });
-    this.ta.addEventListener('scroll', () => this.syncScroll());
-    this.ta.addEventListener('keydown', (e) => this.keydown(e, onSave, onRun));
-    for (const ev of ['keyup', 'click', 'select']) this.ta.addEventListener(ev, () => this.cursorChanged());
-    new ResizeObserver(() => this.syncScroll()).observe(this.ta);
-  }
-  get value() { return this.ta.value; }
-  set value(v) { this.ta.value = v; this.ta.scrollTop = 0; this.ta.scrollLeft = 0; this.render(); this.cursorChanged(); }
-
-  setMarks(diags) {
-    this.marks = new Map();
-    for (const d of diags) {
-      if (!d.line || d.fromModule) continue;
-      const cur = this.marks.get(d.line);
-      if (d.severity === 'error') this.marks.set(d.line, 'err');
-      else if (d.severity === 'warning' && cur !== 'err') this.marks.set(d.line, 'warn');
-    }
-    this.render();
-  }
-
-  render() {
-    const lines = this.ta.value.split('\n');
-    let html = '';
-    let g = '';
-    const cur = this.currentLine();
-    for (let i = 0; i < lines.length; i++) {
-      const ln = i + 1;
-      const m = this.marks.get(ln);
-      const cls = ['ln', m || '', this.flashLine === ln ? 'flash' : ''].filter(Boolean).join(' ');
-      html += `<span class="${cls}">${highlightLine(lines[i]) || ' '}</span>`;
-      g += `<div class="${[m || '', ln === cur ? 'cur' : ''].filter(Boolean).join(' ')}">${ln}</div>`;
-    }
-    this.hl.innerHTML = html;
-    this.gutter.innerHTML = g;
-    this.syncScroll();
-  }
-
-  syncScroll() {
-    this.hl.scrollTop = this.ta.scrollTop;
-    this.hl.scrollLeft = this.ta.scrollLeft;
-    this.gutter.scrollTop = this.ta.scrollTop;
+    this.onFix = onFix || null;
+    this.marksSrc = null; // texto ao qual os diagnósticos sublinhados se referem
+    this.extensions = [
+      // Ctrl+S e Ctrl+Enter antes de tudo (inclusive com a lista de sugestões aberta)
+      Prec.highest(keymap.of([
+        { key: 'Mod-s', preventDefault: true, run: () => { if (onSave) onSave(); return true; } },
+        { key: 'Mod-Enter', preventDefault: true, run: () => { if (onRun) onRun(); return true; } },
+      ])),
+      ...extensions,
+      lineNumbers(),
+      foldGutter({ openText: '▾', closedText: '▸' }),
+      lintGutter(),
+      highlightActiveLineGutter(),
+      highlightSpecialChars(),
+      history(),
+      drawSelection(),
+      dropCursor(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(),
+      indentUnit.of('  '),
+      EditorState.tabSize.of(2),
+      bracketMatching(),
+      rectangularSelection(),
+      crosshairCursor(),
+      highlightActiveLine(),
+      highlightSelectionMatches(),
+      search({ top: true }),
+      archlang(),
+      PHRASES_PT,
+      flashField,
+      theme,
+      EditorView.contentAttributes.of({ 'aria-label': 'Código ArchLang', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+      keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...lintKeymap, indentWithTab]),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) this.onChange(this.value);
+        if (u.docChanged || u.selectionSet) this.emitCursor();
+      }),
+    ];
+    this.view = new EditorView({ parent, state: this.makeState('') });
   }
 
-  currentLine() {
-    const pos = this.ta.selectionStart || 0;
-    return this.ta.value.slice(0, pos).split('\n').length;
+  makeState(doc) {
+    return EditorState.create({ doc, extensions: this.extensions });
   }
 
-  cursorChanged() {
-    const pos = this.ta.selectionStart || 0;
-    const before = this.ta.value.slice(0, pos);
-    const line = before.split('\n').length;
-    const col = pos - before.lastIndexOf('\n');
-    if (line !== this._lastLine) {
-      this._lastLine = line;
-      const kids = this.gutter.children;
-      for (const k of kids) k.classList.remove('cur');
-      if (kids[line - 1]) kids[line - 1].classList.add('cur');
-    }
-    this.onCursor(line, col);
+  get value() { return this.view.state.doc.toString(); }
+
+  /** Troca o arquivo: texto novo, histórico de desfazer e diagnósticos zerados, rolagem no topo. */
+  set value(v) {
+    this.view.setState(this.makeState(v));
+    this.marksSrc = null;
+    this.view.scrollDOM.scrollTop = 0;
+    this.view.scrollDOM.scrollLeft = 0;
+    this.emitCursor();
   }
 
-  /** Vai para a linha (e coluna) e destaca brevemente. */
-  goTo(line, col = 1) {
-    const lines = this.ta.value.split('\n');
-    line = Math.max(1, Math.min(line, lines.length));
-    let pos = 0;
-    for (let i = 0; i < line - 1; i++) pos += lines[i].length + 1;
-    const end = pos + lines[line - 1].length;
-    this.ta.focus({ preventScroll: true });
-    this.ta.setSelectionRange(pos + Math.max(0, Math.min(col - 1, lines[line - 1].length)), col > 1 ? pos + col - 1 : end);
-    const lh = parseFloat(getComputedStyle(this.ta).lineHeight) || 20;
-    const target = (line - 1) * lh - this.ta.clientHeight / 3;
-    this.ta.scrollTop = Math.max(0, target);
-    this.flashLine = line;
-    this.render();
+  /** Posição do cursor (offset) e trecho selecionado. */
+  get selection() { const m = this.view.state.selection.main; return { from: m.from, to: m.to, head: m.head }; }
+
+  focus() { this.view.focus(); }
+
+  /** Abre o painel de busca e substituição (Ctrl+F). */
+  openSearch() { openSearchPanel(this.view); }
+
+  emitCursor() {
+    const st = this.view.state;
+    const pos = st.selection.main.head;
+    const line = st.doc.lineAt(pos);
+    this.onCursor(line.number, pos - line.from + 1);
+  }
+
+  /**
+   * Sublinha os diagnósticos do compilador. `src` é o texto que foi compilado: se o editor já
+   * mudou desde então, nada é marcado (as posições seriam de outro texto) e devolve false.
+   */
+  setMarks(diags, src = null) {
+    if (src != null && src !== this.value) return false;
+    const doc = this.view.state.doc;
+    const len = doc.length;
+    const clamp = (n) => Math.max(0, Math.min(len, n));
+    const list = [];
+    diags.forEach((d) => {
+      if (d.file || d.fromModule) return; // de módulo importado: listado na aba Diagnósticos
+      let from;
+      let to;
+      if (d.span && d.span.end >= d.span.start) {
+        from = clamp(d.span.start);
+        to = clamp(d.span.end);
+      } else {
+        const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
+        from = clamp(line.from + Math.max(0, (d.col || 1) - 1));
+        to = line.to;
+      }
+      if (to <= from) {
+        if (from < len) to = from + 1;
+        else if (from > 0) { from -= 1; to = len; }
+      }
+      const fixes = (d.fixes || []).slice(0, 3);
+      list.push({
+        from,
+        to,
+        severity: d.severity === 'error' ? 'error' : d.severity === 'warning' ? 'warning' : 'info',
+        source: d.code || undefined,
+        message: d.message + (d.hints && d.hints.length ? `\n${d.hints.join('\n')}` : ''),
+        actions: this.onFix ? fixes.map((f) => ({ name: `Corrigir: ${f.title}`, apply: () => this.onFix(d, f) })) : [],
+      });
+    });
+    this.marksSrc = src;
+    this.view.dispatch(setDiagnostics(this.view.state, list));
+    return true;
+  }
+
+  /** Destaca a linha por um instante. */
+  flash(lineFrom) {
+    this.view.dispatch({ effects: flashEffect.of(lineFrom) });
     clearTimeout(this._flashT);
-    this._flashT = setTimeout(() => { this.flashLine = 0; this.render(); }, 1400);
-    this.cursorChanged();
+    this._flashT = setTimeout(() => this.view.dispatch({ effects: flashEffect.of(null) }), 1400);
+  }
+
+  /** Vai para a linha (e coluna), rolando até ela e destacando-a brevemente. */
+  goTo(line, col = 1) {
+    const doc = this.view.state.doc;
+    const l = doc.line(Math.max(1, Math.min(doc.lines, Math.round(line) || 1)));
+    const indent = /^\s*/.exec(l.text)[0].length;
+    const pos = l.from + (col > 1 ? Math.min(col - 1, l.length) : indent);
+    this.view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    this.flash(l.from);
+    this.view.focus();
+  }
+
+  /** Seleciona [start, end), rolando até lá e destacando a linha. */
+  selectRange(start, end) {
+    const len = this.view.state.doc.length;
+    const a = Math.max(0, Math.min(len, start));
+    const b = Math.max(0, Math.min(len, end));
+    this.view.dispatch({ selection: { anchor: a, head: b }, effects: EditorView.scrollIntoView(a, { y: 'center' }) });
+    this.flash(this.view.state.doc.lineAt(a).from);
+    this.view.focus();
+  }
+
+  /** Troca o trecho [start, end) por `text` como um passo de desfazer (Ctrl+Z). */
+  replaceRange(start, end, text, { select = null } = {}) {
+    const tr = {
+      changes: { from: start, to: end, insert: text },
+      annotations: [Transaction.userEvent.of(SITE_EDIT), isolateHistory.of('full')],
+    };
+    if (select) tr.selection = select;
+    this.view.dispatch(tr);
   }
 
   /** Insere `text` numa linha nova depois de `line`, com a mesma indentação (desfazível com Ctrl+Z). */
   insertLineAfter(line, text) {
-    const lines = this.ta.value.split('\n');
-    line = Math.max(1, Math.min(line, lines.length));
-    let end = 0; // fim da linha `line` (antes do seu \n)
-    for (let i = 0; i < line - 1; i++) end += lines[i].length + 1;
-    end += lines[line - 1].length;
-    const indent = (lines[line - 1].match(/^[ \t]*/) || [''])[0];
-    this.replaceRange(end, end, '\n' + indent + text);
-    this.goTo(line + 1);
+    const doc = this.view.state.doc;
+    const l = doc.line(Math.max(1, Math.min(doc.lines, line)));
+    const indent = /^[ \t]*/.exec(l.text)[0];
+    this.replaceRange(l.to, l.to, '\n' + indent + text);
+    this.goTo(l.number + 1);
   }
 
-  /** Troca o trecho [start, end) por `text` como uma edição desfazível (Ctrl+Z). */
-  replaceRange(start, end, text) {
-    this.ta.focus({ preventScroll: true });
-    this.ta.setSelectionRange(start, end);
-    this.programmatic = true;
-    try {
-      let done = false;
-      try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
-      if (!done) {
-        this.ta.setRangeText(text, start, end, 'end');
-        this.ta.dispatchEvent(new Event('input'));
-      }
-    } finally {
-      this.programmatic = false;
-    }
-  }
-
-  /** Troca o texto todo, mexendo só no trecho que mudou (uma edição desfazível, sem pular a rolagem). */
+  /** Troca o texto todo, mexendo só no trecho que mudou (um passo de desfazer, sem pular a rolagem). */
   applyText(text) {
-    const old = this.ta.value;
+    const old = this.value;
     if (old === text) return;
     let a = 0;
     while (a < old.length && a < text.length && old[a] === text[a]) a++;
     let b = 0;
     while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
-    const top = this.ta.scrollTop;
-    const left = this.ta.scrollLeft;
     this.replaceRange(a, old.length - b, text.slice(a, text.length - b));
-    this.ta.scrollTop = top;
-    this.ta.scrollLeft = left;
-    this.syncScroll();
   }
 
-  /** Seleciona [start, end), rolando até lá e destacando a linha. */
-  selectRange(start, end) {
-    const line = this.ta.value.slice(0, start).split('\n').length;
-    this.goTo(line);
-    this.ta.setSelectionRange(start, end);
-    this.cursorChanged();
-  }
-
-  insert(text) {
-    const { selectionStart: s, selectionEnd: e } = this.ta;
-    this.ta.setRangeText(text, s, e, 'end');
-    this.ta.dispatchEvent(new Event('input'));
-  }
-
-  keydown(e, onSave, onRun) {
-    const ta = this.ta;
-    if (this.keyHook && this.keyHook(e)) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); onSave && onSave(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); onRun && onRun(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
-      e.preventDefault();
-      this.toggleComment();
-      return;
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const { selectionStart: s, selectionEnd: en, value } = ta;
-      if (s !== en && value.slice(s, en).includes('\n')) {
-        const ls = value.lastIndexOf('\n', s - 1) + 1;
-        const block = value.slice(ls, en);
-        const out = e.shiftKey ? block.replace(/^ {1,2}/gm, '') : block.replace(/^/gm, '  ');
-        ta.setRangeText(out, ls, en, 'select');
-        ta.dispatchEvent(new Event('input'));
-      } else if (e.shiftKey) {
-        const ls = value.lastIndexOf('\n', s - 1) + 1;
-        if (value.slice(ls, ls + 2) === '  ') { ta.setRangeText('', ls, ls + 2, 'end'); ta.dispatchEvent(new Event('input')); }
-      } else this.insert('  ');
-      return;
-    }
-    if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
-      // mantém a indentação e acrescenta um nível após "{"
-      const { selectionStart: s, value } = ta;
-      const ls = value.lastIndexOf('\n', s - 1) + 1;
-      const lineBefore = value.slice(ls, s);
-      const indent = /^\s*/.exec(lineBefore)[0];
-      const extra = /\{\s*$/.test(lineBefore) ? '  ' : '';
-      e.preventDefault();
-      this.insert('\n' + indent + extra);
-      return;
-    }
-    if (e.key === '}') {
-      const { selectionStart: s, value } = ta;
-      const ls = value.lastIndexOf('\n', s - 1) + 1;
-      const lineBefore = value.slice(ls, s);
-      if (/^\s+$/.test(lineBefore) && lineBefore.length >= 2) {
-        e.preventDefault();
-        ta.setRangeText(lineBefore.slice(2) + '}', ls, s, 'end');
-        ta.dispatchEvent(new Event('input'));
-      }
-    }
-  }
-
-  toggleComment() {
-    const ta = this.ta;
-    const { selectionStart: s, selectionEnd: en, value } = ta;
-    const ls = value.lastIndexOf('\n', s - 1) + 1;
-    let le = value.indexOf('\n', en);
-    if (le < 0) le = value.length;
-    const block = value.slice(ls, le);
-    const lines = block.split('\n');
-    const allC = lines.every((l) => /^\s*#/.test(l) || !l.trim());
-    const out = lines.map((l) => (allC ? l.replace(/^(\s*)# ?/, '$1') : l.trim() ? l.replace(/^(\s*)/, '$1# ') : l)).join('\n');
-    ta.setRangeText(out, ls, le, 'select');
-    ta.dispatchEvent(new Event('input'));
-  }
-
-  /** Reindenta pelo nível de chaves (2 espaços). */
+  /** Reindenta pelo nível de chaves (2 espaços): usado quando o formatador oficial não lê o código. */
   normalizeIndent() {
     let depth = 0;
-    const out = this.ta.value.split('\n').map((raw) => {
+    const out = this.value.split('\n').map((raw) => {
       const l = raw.trim();
       if (!l) return '';
       const code = l.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/#.*$/, '');
