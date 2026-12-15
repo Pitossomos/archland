@@ -273,7 +273,7 @@ async function runCompile({ fit = false } = {}) {
   renderLevels();
   if (result.ok || redrawKept) showPage({ keepView: !fit && !redrawKept });
   else if (!state.lastGood) {
-    if (state.view === '3d') { showPage(); view3d.message('A planta tem erros: corrija-os para ver o 3D.'); }
+    if (state.view === '3d') { showPage(); view3d.clear(); view3d.message('A planta tem erros: corrija-os para ver o 3D.'); }
     viewer.show(result.errorSvg || null);
   }
   viewer.setStale(!result.ok && !!state.lastGood);

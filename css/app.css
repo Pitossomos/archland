@@ -160,7 +160,7 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .v3d-bar button { background: rgba(255, 255, 255, 0.92); }
 .v3d-bar button[aria-pressed="true"] { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
 .v3d-bar input[type=range] { width: 140px; }
-.v3d-bar select[hidden] { display: none; }
+.v3d-bar select[hidden], .v3d-bar[hidden] { display: none; }
 .v3d-sep { width: 6px; }
 .v3d-hint { position: absolute; left: 8px; bottom: 6px; right: 8px; font-size: 11px; color: #555; pointer-events: none; text-shadow: 0 0 3px #fff; }
 .v3d-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #444; background: #f8f7f4; }

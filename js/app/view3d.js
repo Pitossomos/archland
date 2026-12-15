@@ -166,6 +166,21 @@ export class View3D {
     this.storeySel = sel;
   }
 
+  /** Esquece o modelo exibido e libera a GPU (outro arquivo, planta com erro ou recusada). */
+  clear() {
+    this.seq++;
+    this.dispose();
+    this.model = null;
+    this.result = null;
+  }
+
+  /** Mensagem sobre a vista; a barra só aparece com um modelo montado. */
+  message(text) {
+    this.msg.hidden = !text;
+    this.msg.textContent = text || '';
+    this.bar.hidden = !!text;
+  }
+
   /** Ativa ou desativa a vista (pausa a animação e libera a GPU quando sai). */
   setActive(on) {
     this.active = on;
@@ -173,17 +188,11 @@ export class View3D {
     if (!on) { this.pause(); this.dispose(); }
   }
 
-  message(text) {
-    this.msg.hidden = !text;
-    this.msg.textContent = text || '';
-  }
-
   /** Mostra o resultado de uma compilação válida. `replay`: toca a animação desde o início. */
   async show(result, { replay = false, levelNames = null } = {}) {
     // mesmo resultado já montado (ex.: troca do pavimento de Dados): nada a refazer
     if (!replay && result === this.result && this.model && this.handle) return;
     const seq = ++this.seq;
-    this.result = result;
     let lib;
     try {
       if (!this.handle) this.message('Carregando o 3D…');
@@ -203,18 +212,21 @@ export class View3D {
     }
     if (seq !== this.seq || !this.active) return;
     if (!model.ok) {
-      this.dispose();
-      this.model = null;
+      this.clear();
       this.message(model.message);
       this.onNote(LIMITS_PT, []);
       return;
     }
     this.lib = lib;
+    // pavimentos de outro edifício: volta a mostrar todos
+    if (!this.model || this.model.levels.join() !== model.levels.join()) this.view = 'all';
+    this.result = result;
     this.model = model;
     this.levelNames = levelNames;
     this.fillStoreys();
     this.message('');
     this.remount({ replay });
+    if (!this.handle) return;
     this.onNote(LIMITS_PT, model.warnings);
   }
 
@@ -222,7 +234,6 @@ export class View3D {
     const levels = this.model.levels;
     const sel = this.storeySel;
     sel.hidden = levels.length <= 1;
-    if (this.view !== 'all' && this.view > levels.length) this.view = 'all';
     const name = (lv) => {
       const n = this.levelNames && this.levelNames.get(lv);
       return n ? `${lv} · ${n}` : `Pavimento ${lv}`;
@@ -237,21 +248,29 @@ export class View3D {
     const { lib, model } = this;
     if (!lib || !model) return;
     const prev = this.handle && this.handle.view ? this.handle.view.state() : null;
+    const wasPlaying = this.playing;
     const keepT = replay ? 0 : this.t;
     this.dispose();
     const { w, h } = this.size();
-    const meshView = lib.viewMesh(model.mesh, this.view);
-    const payload = lib.replayPayload(meshView, {
-      title: this.result.title || 'Planta',
-      svg: svgForView(this.result.pages, model.levels, this.view),
-      width: w,
-      height: h,
-      seconds: this.seconds,
-    });
-    const handle = lib.mountReplay(this.canvas, payload, undefined, {
-      interactive: true,
-      onTake: () => this.pause(),
-    });
+    let handle;
+    try {
+      const meshView = lib.viewMesh(model.mesh, this.view);
+      const payload = lib.replayPayload(meshView, {
+        title: this.result.title || 'Planta',
+        svg: svgForView(this.result.pages, model.levels, this.view),
+        width: w,
+        height: h,
+        seconds: this.seconds,
+      });
+      handle = lib.mountReplay(this.canvas, payload, undefined, {
+        interactive: true,
+        onTake: () => this.pause(),
+      });
+    } catch (e) {
+      console.error(e);
+      this.message('Não foi possível abrir o 3D neste navegador (WebGL indisponível?): ' + (e.message || e));
+      return;
+    }
     this.handle = handle;
     this.canvas.setAttribute('aria-label', `${this.result.title || 'Planta'}: vista 3D interativa; arraste ou use as setas para girar, role ou + e − para ampliar`);
     handle.view.onChange(() => this.syncButtons());
@@ -262,7 +281,8 @@ export class View3D {
     this.t = keepT;
     handle.ready.then(() => {
       if (this.handle !== handle) return;
-      if (replay) this.play();
+      // remontagem no meio da animação (código editado): continua tocando de onde estava
+      if (replay || (wasPlaying && keepT < 1)) this.play();
       else this.draw();
     });
     this.syncButtons();
@@ -348,8 +368,7 @@ export class View3D {
   }
 
   dispose() {
-    cancelAnimationFrame(this.raf);
-    this.playing = false;
+    this.pause();
     if (this.handle) {
       try { this.handle.dispose(); } catch (e) { /* já liberado */ }
       this.handle = null;
