@@ -303,6 +303,20 @@ export function hydrate(core, { files, parents }) {
 }
 
 /**
+ * Desenhos das páginas sem o tema escolhido na tela (a animação 3D espera o desenho claro do
+ * compilador). Sem tema, são os próprios; com tema, compila uma vez e guarda no resultado.
+ */
+export function plainPages(r) {
+  if (!r || !r.theme) return r ? r.pages : [];
+  if (!r._plainPages) {
+    const res = Arch.compile(r.src, { annotate: true, world: r.world });
+    const svgs = res.pages ? res.pages.map((p) => p.svg) : [res.svg];
+    r._plainPages = r.pages.map((p, i) => ({ ...p, svg: svgs[i] || p.svg }));
+  }
+  return r._plainPages;
+}
+
+/**
  * Cenas oficiais (Scene) das páginas, para DXF e TXT. As do worker não atravessam o postMessage
  * (têm campos não enumeráveis): recompila aqui, uma vez, quando a exportação pede.
  */

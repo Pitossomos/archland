@@ -428,11 +428,11 @@ async function runCompile({ fit = false } = {}) {
   let result;
   try {
     result = await compiler.compile(src, drawOpts());
-    if (seq !== state.compileSeq) return;
+    if (seq !== state.compileSeq || !result) return; // null: pedido substituído por um mais novo
     // com erro, o desenho mantido precisa seguir a vista e a sobreposição escolhidas agora
     if (!result.ok && state.lastGood && state.lastGood.optsKey !== result.optsKey) {
       const again = await compiler.compile(state.lastGood.src, drawOpts());
-      if (seq !== state.compileSeq) return;
+      if (seq !== state.compileSeq || !again) return;
       if (again.ok) { state.lastGood = again; redrawKept = true; }
       else state.lastGood.optsKey = result.optsKey; // módulo importado mudou: mantém o desenho, sem tentar de novo
     }
