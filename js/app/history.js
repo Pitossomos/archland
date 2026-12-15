@@ -4,7 +4,7 @@
 export const HISTORY_KEY = 'archland.history.v1';
 export const AUTO_EVERY_MS = 5 * 60 * 1000; // uma versão automática a cada 5 min de edição
 export const MAX_PER_FILE = 40;             // versões por arquivo (as automáticas mais antigas saem primeiro)
-export const MAX_TOTAL_CHARS = 2_000_000;   // teto do histórico inteiro (~4 MB em UTF-16)
+export const MAX_TOTAL_CHARS = 1_000_000;   // teto do histórico inteiro (~2 MB em UTF-16; o localStorage costuma ter 5 MB e é dividido com os arquivos)
 
 const memoryStore = () => {
   const m = new Map();
@@ -59,7 +59,7 @@ export class VersionHistory {
     const last = list.reduce((a, v) => (!a || v.t > a.t ? v : a), null);
     const t = this.now();
     if (last && last.text === text && !force) {
-      if (label && !last.label) { last.label = label; this.save(); return last; }
+      if (label && !last.label) { last.label = label; last.auto = false; this.save(); return last; }
       return null;
     }
     if (auto && last && t - last.t < AUTO_EVERY_MS) return null;
@@ -77,6 +77,13 @@ export class VersionHistory {
     if (i < 0) return false;
     list.splice(i, 1);
     if (!list.length) delete this.data.files[file];
+    this.save();
+    return true;
+  }
+
+  /** Abre espaço no armazenamento (para a área de trabalho): descarta a versão mais descartável. */
+  freeSpace() {
+    if (!this.dropOldest()) return false;
     this.save();
     return true;
   }

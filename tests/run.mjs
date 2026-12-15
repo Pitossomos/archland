@@ -667,6 +667,12 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(h.remove('b.arch', h.list('b.arch')[0].id) && h.list('b.arch').length === 2, 'histórico: excluir uma versão');
   h.removeFile('b.arch');
   ok(!h.list('b.arch').length, 'histórico: excluir o arquivo apaga o histórico');
+  const hr = new VersionHistory({ store: mem(), now: () => t });
+  hr.add('r', 'v1', { auto: true }); t += AUTO_EVERY_MS + 1;
+  hr.add('r', 'v2', { auto: true });
+  const relabel = hr.add('r', 'v2', { label: 'marco' });
+  ok(relabel && relabel.label === 'marco' && relabel.auto === false, 'histórico: rótulo numa versão automática a torna não descartável primeiro');
+  ok(hr.freeSpace() && hr.list('r').length === 1 && hr.list('r')[0].label === 'marco', 'histórico: freeSpace descarta a automática mais antiga');
   // limite por arquivo: as automáticas mais antigas saem primeiro, as com rótulo ficam
   const hl = new VersionHistory({ store: mem(), now: () => t });
   hl.add('c', 'manual', { label: 'marco' });
@@ -719,6 +725,10 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const ts = new ThumbService({ compile: async (src) => { srcs.push(src); return src === 'bad' ? { ok: false, pages: [], title: '' } : { ok: true, title: 'T', pages: [{ svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' }, { svg: '<svg/>' }] }; }, max: 2 });
   const [a1, a2, b1] = await Promise.all([ts.thumb('p1'), ts.thumb('p1'), ts.thumb('bad')]);
   ok(a1 === a2 && a1.ok && a1.url.startsWith('blob:') && a1.levels === 2 && !b1.ok && srcs.length === 2, 'miniaturas: memorizadas pelo código, uma compilação por texto');
+  let stamp = 0;
+  const tk = new ThumbService({ compile: async () => ({ ok: true, title: '', pages: [{ svg: '<svg/>' }] }), keyOf: (s) => `${stamp}|${s}` });
+  const k1 = await tk.thumb('m'); stamp++; const k2 = await tk.thumb('m');
+  ok(k1 !== k2 && tk.cache.size === 2, 'miniaturas: chave com a versão dos módulos refaz a miniatura');
   await ts.thumb('p2'); await ts.thumb('p3');
   ok(ts.cache.size === 2 && !ts.cache.has('p1'), 'miniaturas: cache limitado (LRU)');
   // compilação real de uma miniatura (fila em série com o CompileClient)

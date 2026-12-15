@@ -17,24 +17,29 @@ export function filterItems(items, query) {
 }
 
 export class ThumbService {
-  /** `compile(src)` → resultado de compilePlan (ou null se substituído). */
-  constructor({ compile, max = 80 }) {
+  /**
+   * `compile(src)` → resultado de compilePlan (ou null se substituído). `keyOf(src)`: chave do cache
+   * (o código, mais o que mudar o resultado, como a versão dos módulos importados).
+   */
+  constructor({ compile, max = 80, keyOf = (src) => src }) {
     this.compile = compile;
+    this.keyOf = keyOf;
     this.max = max;
-    this.cache = new Map(); // código → Promise<{ url, ok, title }>
+    this.cache = new Map(); // chave → Promise<{ url, ok, title }>
     this.queue = Promise.resolve();
   }
 
   /** Miniatura (SVG da primeira página como blob: URL) do código; memorizada pelo texto. */
   thumb(src) {
-    if (this.cache.has(src)) {
-      const p = this.cache.get(src);
-      this.cache.delete(src); // mais recente no fim (LRU)
-      this.cache.set(src, p);
+    const key = this.keyOf(src);
+    if (this.cache.has(key)) {
+      const p = this.cache.get(key);
+      this.cache.delete(key); // mais recente no fim (LRU)
+      this.cache.set(key, p);
       return p;
     }
     const p = (this.queue = this.queue.then(() => this.make(src), () => this.make(src)));
-    this.cache.set(src, p);
+    this.cache.set(key, p);
     while (this.cache.size > this.max) {
       const [k, old] = this.cache.entries().next().value;
       this.cache.delete(k);

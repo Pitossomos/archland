@@ -65,7 +65,7 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 | Parâmetro | Efeito |
 |---|---|
 | `#z=…` | código comprimido no link (formato do playground oficial); abre como arquivo novo |
-| `?ex=00-introducao.arch` | abre um exemplo publicado |
+| `?ex=00-introducao.arch` | abre um exemplo (a sua cópia editada, se houver uma neste navegador; no `?embed`, sempre o publicado) |
 | `?embed` | só o desenho, para `<iframe>` (com `#z=…` ou `?ex=…`) |
 | `?view=plan\|3d\|iso\|axon`, `?theme=blueprint\|mono\|dark\|presentation\|rendered` | vista e tema do desenho |
 | `?layout=code\|split\|view` | painéis |

@@ -340,7 +340,11 @@ function saveNow() {
   if (!k) return;
   // primeira edição de um exemplo intacto: o código de quando foi aberto entra antes no histórico
   if (state.openedText != null && state.openedText !== editor.value && !versions.list(k).length) versions.add(k, state.openedText, { label: 'como estava ao abrir' });
-  ws.put(k, editor.value, isExample() ? { example: true } : {});
+  // o histórico divide o localStorage com os arquivos: se faltar espaço, ele cede versões antigas
+  let saved = ws.put(k, editor.value, isExample() ? { example: true } : {});
+  for (let i = 0; !saved && i < 500 && versions.freeSpace(); i++) saved = ws.save();
+  if (!saved) toast('Não foi possível salvar neste navegador (armazenamento cheio): baixe o .arch para não perder o trabalho.', 7000);
+  thumbStamp++; // um módulo importado pode ter mudado: miniaturas de quem importa são refeitas
   versions.add(k, editor.value, { auto: true }); // no máximo uma versão automática a cada 5 min
   ws.current = state.key;
   refreshFileState();
@@ -735,6 +739,7 @@ $('btn-new').onclick = () => {
   const n = uniqueName(name.trim());
   ws.put(n, TEMPLATE);
   openKey('ws:' + n);
+  revealCode();
 };
 
 $('btn-open').onclick = () => $('file-input').click();
@@ -746,6 +751,7 @@ $('file-input').addEventListener('change', async (e) => {
   const n = uniqueName(file.name.replace(/\.(txt)$/i, '.arch'));
   ws.put(n, text);
   await openKey('ws:' + n);
+  revealCode();
   toast(`Aberto: ${n}`);
 });
 
@@ -993,7 +999,9 @@ applyLayout();
 // ---------------------------------------------------------------- galeria e histórico de versões
 // miniaturas num compilador (worker) só delas, criado na primeira vez: não disputam com o editor
 let thumbCompiler = null;
+let thumbStamp = 0;
 const thumbs = new ThumbService({
+  keyOf: (src) => (importSpecs(src).length ? `${thumbStamp}\u0000${src}` : src),
   compile: (src) => {
     thumbCompiler = thumbCompiler || new CompileClient();
     return thumbCompiler.compile(src, { fetchModule, view: 'plan', overlays: [], theme: '' });
@@ -1065,12 +1073,14 @@ $('embed-copy').onclick = async () => {
 /** Modo incorporado: abre o código do link (ou um exemplo publicado) sem tocar no navegador de quem vê. */
 async function initEmbed() {
   let text = null;
-  let open = location.pathname;
+  // “Abrir no Archland”: o mesmo código (ou exemplo), com a vista e o tema do iframe
+  const q = new URLSearchParams();
+  let hash = '';
   try {
-    if (launch.shared) { text = await decodeShare(location.hash); open += location.hash; }
+    if (launch.shared) { text = await decodeShare(location.hash); hash = location.hash; }
     else if (launch.example && state.examples.some((x) => x.file === launch.example)) {
       text = await fetchText('examples/' + launch.example);
-      open += '?ex=' + encodeURIComponent(launch.example);
+      q.set('ex', launch.example);
     }
   } catch (e) {
     viewer.show(null);
@@ -1078,8 +1088,10 @@ async function initEmbed() {
     $('viewer-empty').hidden = false;
     return;
   }
+  if (launch.view) q.set('view', launch.view);
+  if (launch.theme) q.set('theme', launch.theme);
   const link = $('embed-open');
-  link.href = open;
+  link.href = location.pathname + (q.toString() ? '?' + q : '') + hash;
   link.hidden = false;
   if (text == null) {
     $('viewer-empty').textContent = 'Nada para mostrar: o link não traz código (#z=…) nem um exemplo (?ex=…).';
@@ -1153,6 +1165,7 @@ async function init() {
   if (launch.example && state.examples.some((x) => x.file === launch.example)) {
     history.replaceState(null, '', location.pathname + location.hash);
     await openKey('ex:' + launch.example);
+    if (ws.has('examples/' + launch.example)) toast('Aberta a sua cópia editada deste exemplo (⋯ → Restaurar exemplo original traz a publicada).', 6000);
     return;
   }
   const cur = ws.current;

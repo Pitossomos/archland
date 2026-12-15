@@ -106,8 +106,10 @@ export class HistoryPanel {
     if (!file) return;
     const label = prompt('Rótulo da versão (opcional):', '');
     if (label === null) return;
-    const v = this.history.add(file, this.source(), { label: label.trim() || 'guardada à mão' });
-    this.toast(v ? 'Versão guardada.' : 'Este código já está guardado como a última versão.');
+    const src = this.source();
+    const v = this.history.add(file, src, { label: label.trim() || 'guardada à mão' });
+    const last = this.history.list(file)[0];
+    this.toast(v ? 'Versão guardada.' : last && last.text === src ? 'Este código já está guardado como a última versão.' : 'Sem espaço no navegador para guardar esta versão.');
     this.render();
     if (v) this.select(v.id);
   }
