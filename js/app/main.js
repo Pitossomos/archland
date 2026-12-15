@@ -12,6 +12,8 @@ import { renderHelp } from './help.js';
 import { VerifyPanel } from './verify.js';
 import { applyEdits, repairSource, finishSource, changesHtml } from './assist.js';
 import { EditorAssist } from './assist-ui.js';
+import { lintOf } from './verify.js';
+import { knobsOf, knobRange, knobText, roomsOfPage, roomInfo, parseSpan, checkMarks } from './plan-tools.js';
 import { MODULES } from '../modules/registry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +29,8 @@ const state = {
   remoteCache: new Map(),
   view: pref('archland.view', 'plan'),            // 'plan' | '3d' | 'iso' | 'axon'
   overlay: pref('archland.overlay', '') === '1',  // sobreposição de circulação na planta
+  checks: pref('archland.checks', '') === '1',    // avisos do lint marcados no desenho
+  knobsOpen: pref('archland.knobs', '1') === '1', // painel de ajustes aberto (quando há variáveis)
 };
 function pref(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (e) { return dflt; } }
 function setPref(key, v) { try { localStorage.setItem(key, v); } catch (e) { /* ignora */ } }
@@ -109,7 +113,184 @@ const viewer = new Viewer({
   tooltip: $('tooltip'),
   info: $('view-info'),
   onPick: (line) => editor.goTo(line),
+  describe: (g) => describeElement(g),
 });
+
+// ---------------------------------------------------------------- dicas, verificações e ajustes
+const checkNotes = new WeakMap(); // elemento do desenho → avisos do lint
+
+/** Linhas extras da dica: medidas do cômodo (describe oficial) e avisos marcados. */
+function describeElement(g) {
+  const out = [];
+  const r = state.result;
+  if (g.getAttribute('data-kind') === 'room' && r && r.ok) {
+    const info = roomInfo(roomsOfPage(r, state.page).get(g.getAttribute('data-id')));
+    if (info) out.push(info);
+  }
+  for (const n of checkNotes.get(g) || []) out.push(`⚠ ${n.code}: ${n.message}`);
+  return out;
+}
+
+/** Marca no desenho os elementos com avisos do lint (perfil da aba Verificação). */
+function markChecks(r) {
+  const badge = $('checks-badge');
+  const stage = $('stage');
+  for (const n of stage.querySelectorAll('.chk')) n.classList.remove('chk', 'chk-info');
+  for (const n of stage.querySelectorAll('.chk-ov')) n.remove();
+  if (!state.checks || state.view !== 'plan' || r !== state.result) { badge.hidden = true; return; }
+  const profile = verify.lintProfile || '';
+  if (!r.lint || r.lint.profile !== profile) {
+    try {
+      r.lint = { ...lintOf(r, profile), profile };
+    } catch (e) {
+      console.error(e);
+      r.lint = { diagnostics: [], profile };
+    }
+  }
+  const diags = r.lint.diagnostics.filter((d) => d.severity !== 'error');
+  const els = [...stage.querySelectorAll('svg [data-span]')];
+  const marks = checkMarks(diags, els.map((e) => ({ start: (parseSpan(e.getAttribute('data-span')) || {}).start, line: +e.getAttribute('data-line') || 0 })));
+  for (const [i, list] of marks) {
+    els[i].classList.add('chk');
+    if (list.every((x) => x.severity !== 'warning')) els[i].classList.add('chk-info');
+    checkNotes.set(els[i], list);
+  }
+  // moldura tracejada e marcador "!" por elemento marcado (partes com o mesmo trecho e id viram uma só)
+  const svg = stage.querySelector('svg');
+  const ctm = svg && svg.getScreenCTM();
+  if (svg && ctm && marks.size) {
+    const inv = ctm.inverse();
+    const groups = new Map();
+    for (const [i] of marks) {
+      const el = els[i];
+      if (el.parentElement && el.parentElement.closest('.chk')) continue;
+      const key = `${el.getAttribute('data-span')}|${el.getAttribute('data-id') || ''}`;
+      const rc = el.getBoundingClientRect();
+      if (!rc.width && !rc.height) continue;
+      const g = groups.get(key) || { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, info: true };
+      g.x0 = Math.min(g.x0, rc.left); g.y0 = Math.min(g.y0, rc.top);
+      g.x1 = Math.max(g.x1, rc.right); g.y1 = Math.max(g.y1, rc.bottom);
+      g.info = g.info && el.classList.contains('chk-info');
+      groups.set(key, g);
+    }
+    const vb = svg.viewBox.baseVal;
+    const unit = vb && vb.width ? vb.width / 300 : 10;
+    const NS = 'http://www.w3.org/2000/svg';
+    const layer = document.createElementNS(NS, 'g');
+    layer.setAttribute('class', 'chk-ov');
+    layer.setAttribute('pointer-events', 'none');
+    const pt = (x, y) => new DOMPoint(x, y).matrixTransform(inv);
+    let h = '';
+    for (const g of groups.values()) {
+      const a = pt(g.x0, g.y0), b = pt(g.x1, g.y1);
+      const pad = unit * 0.6;
+      const x = Math.min(a.x, b.x) - pad, y = Math.min(a.y, b.y) - pad;
+      const w = Math.abs(b.x - a.x) + 2 * pad, hh = Math.abs(b.y - a.y) + 2 * pad;
+      h += `<g class="${g.info ? 'chk-info' : ''}"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${unit * 0.6}" fill="none" stroke-width="${unit * 0.35}" stroke-dasharray="${unit * 1.2} ${unit * 0.8}"/>`
+        + `<circle cx="${x + w}" cy="${y}" r="${unit * 1.6}"/><text x="${x + w}" y="${y + unit * 0.75}" font-size="${unit * 2.2}" text-anchor="middle" font-weight="700">!</text></g>`;
+    }
+    layer.innerHTML = h;
+    svg.appendChild(layer);
+  }
+  badge.hidden = !diags.length;
+  badge.textContent = diags.length;
+  badge.title = `${diags.length} ${diags.length === 1 ? 'aviso' : 'avisos'} do lint`;
+}
+
+$('overlay-checks').checked = state.checks;
+$('overlay-checks').addEventListener('change', (e) => {
+  state.checks = e.target.checked;
+  setPref('archland.checks', state.checks ? '1' : '');
+  const r = state.result && state.result.ok ? state.result : null;
+  if (r) markChecks(r);
+  else $('checks-badge').hidden = true;
+});
+
+// ajustes (knobs): um controle deslizante por `let` numérico do corpo do plan
+const knobs = { key: null, sig: '', list: [], ranges: new Map() };
+const knobCompile = debounce(() => runCompile(), 60);
+
+function renderKnobs(r) {
+  const panel = $('knobs');
+  const btn = $('btn-knobs');
+  if (knobs.key !== state.key) { knobs.key = state.key; knobs.ranges.clear(); knobs.sig = ''; }
+  // durante o arraste a compilação pode estar atrás do código: as posições locais valem mais
+  if (r.src !== editor.value) return;
+  const list = knobsOf(r);
+  knobs.list = list;
+  btn.hidden = !list.length;
+  panel.hidden = !list.length || !state.knobsOpen;
+  btn.setAttribute('aria-expanded', String(!panel.hidden));
+  btn.textContent = list.length ? `Ajustes (${list.length})` : 'Ajustes';
+  const sig = list.map((k) => k.name + '|' + k.unit + '|' + k.decimals).join();
+  if (sig === knobs.sig) {
+    // mesmas variáveis: só atualiza valores (o controle em uso continua o mesmo elemento)
+    list.forEach((k, i) => {
+      const row = panel.querySelector(`[data-knob="${i}"]`);
+      if (!row) return;
+      const input = row.querySelector('input');
+      if (document.activeElement !== input) input.value = String(k.num);
+      row.querySelector('output').textContent = k.text;
+    });
+    return;
+  }
+  knobs.sig = sig;
+  let h = '<h4><span>Ajustes</span><button class="small" id="knobs-close" title="Fechar (o botão Ajustes reabre)" aria-label="Fechar ajustes">×</button></h4>';
+  list.forEach((k, i) => {
+    if (!knobs.ranges.has(k.name)) knobs.ranges.set(k.name, knobRange(k));
+    const g = knobs.ranges.get(k.name);
+    const min = Math.min(g.min, k.num), max = Math.max(g.max, k.num);
+    h += `<div class="knob" data-knob="${i}"><label for="knob-${i}" title="Linha ${k.line}: clique para ir ao código">${escHtml(k.name)}</label><output id="knob-out-${i}">${escHtml(k.text)}</output>`
+      + `<input type="range" id="knob-${i}" min="${min}" max="${max}" step="${g.step}" value="${k.num}" aria-label="${escAttr(k.name)}"></div>`;
+  });
+  panel.innerHTML = h;
+  $('knobs-close').onclick = () => toggleKnobs(false);
+  list.forEach((k, i) => {
+    const row = panel.querySelector(`[data-knob="${i}"]`);
+    row.querySelector('label').onclick = (e) => { e.preventDefault(); const kk = knobs.list[i]; if (kk) editor.goTo(kk.line); };
+    row.querySelector('input').oninput = (e) => adjustKnob(i, e.target.value);
+  });
+}
+
+function adjustKnob(i, value) {
+  const k = knobs.list[i];
+  if (!k) return;
+  const doc = editor.value;
+  if (doc.slice(k.from, k.to) !== k.text) {
+    toast('O código mudou: o ajuste foi recalculado.');
+    knobs.sig = '';
+    runCompile();
+    return;
+  }
+  const text = knobText(k, value);
+  if (text === k.text) return;
+  const delta = text.length - k.text.length;
+  editor.adjustRange(k.from, k.to, text);
+  compileSoon.cancel(); // o onChange do editor agendou a compilação normal; a do ajuste é mais rápida
+  for (const o of knobs.list) if (o !== k && o.from > k.from) { o.from += delta; o.to += delta; }
+  k.to = k.from + text.length;
+  k.text = text;
+  k.num = +value;
+  const out = $(`knob-out-${i}`);
+  if (out) out.textContent = text;
+  knobCompile();
+}
+
+function clearKnobs() {
+  knobs.list = [];
+  knobs.sig = '';
+  $('knobs').hidden = true;
+  $('knobs').innerHTML = '';
+  $('btn-knobs').hidden = true;
+}
+
+function toggleKnobs(open = !state.knobsOpen) {
+  state.knobsOpen = open;
+  setPref('archland.knobs', open ? '1' : '0');
+  $('knobs').hidden = !open || !knobs.list.length;
+  $('btn-knobs').setAttribute('aria-expanded', String(!$('knobs').hidden));
+}
+$('btn-knobs').onclick = () => toggleKnobs();
 
 // vista 3D interativa (three.js, pacote oficial archlang-3d), carregada só quando escolhida
 $('v3d-hint').textContent = HINT_PT;
@@ -270,6 +451,8 @@ async function runCompile({ fit = false } = {}) {
 
   // desenho (com erro, mantém o último desenho válido, marcado como desatualizado)
   if (result.ok) state.lastGood = result;
+  if (result.ok) renderKnobs(result);
+  else if (!state.lastGood) clearKnobs();
   renderLevels();
   if (result.ok || redrawKept) showPage({ keepView: !fit && !redrawKept });
   else if (!state.lastGood) {
@@ -307,6 +490,8 @@ function showPage({ keepView = true } = {}) {
   $('view-info').hidden = interactive; // escala do desenho 2D
   view3d.setActive(interactive);
   if (!interactive) $('view-note').title = '';
+  $('view-area').classList.toggle('mode-3d', interactive);
+  if (state.view !== 'plan') markChecks(r);
   if (!r) return;
   if (interactive) {
     // mesma regra da planta: com erro, fica o último 3D válido (esmaecido)
@@ -325,6 +510,7 @@ function showPage({ keepView = true } = {}) {
   const page = r.pages[state.page];
   if (!page) return;
   viewer.show(page.displaySvg || page.svg, { keepView, lineOf: r.lineOf, instanceLine: r.instanceLine });
+  markChecks(r);
 }
 
 /** Linha do código de um elemento pelo id (anotações da página do pavimento, não do que está na tela). */
@@ -336,14 +522,18 @@ function lineOfId(id) {
 const renderDataTab = () => renderData($('panel-data'), state.result, { page: state.page, lineOfId });
 
 function renderLevels() {
-  const box = $('levels');
+  // na planta, o seletor fica sobre o desenho (do térreo, embaixo, ao mais alto); nas outras vistas, na barra
+  const onStage = state.view === 'plan';
+  const box = onStage ? $('stage-levels') : $('levels');
+  (onStage ? $('levels') : $('stage-levels')).innerHTML = '';
   const shown = state.result && state.result.ok ? state.result : state.lastGood;
   const pages = shown ? shown.pages : [];
   for (const b of document.querySelectorAll('[data-multi]')) b.hidden = pages.length <= 1;
+  $('stage-levels').hidden = !onStage || pages.length <= 1;
   if (pages.length <= 1) { box.innerHTML = ''; return; }
   // na vista 3D (edifício inteiro) os botões continuam: escolhem o pavimento de Dados e exportações
   box.title = state.view === 'plan' ? '' : 'Pavimento usado na aba Dados e nas exportações DXF, TXT e Plan JSON';
-  box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}">${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
+  box.innerHTML = pages.map((p, i) => `<button class="small${i === state.page ? ' active' : ''}" data-page="${i}" aria-pressed="${i === state.page}"${onStage ? ' title="PageUp/PageDown no desenho trocam o pavimento"' : ''}>${escHtml(p.name ? `${p.level} · ${p.name}` : `Pavimento ${p.level}`)}</button>`).join('');
   for (const b of box.querySelectorAll('button')) {
     b.onclick = () => {
       state.page = +b.dataset.page;
@@ -354,16 +544,36 @@ function renderLevels() {
   }
 }
 
+/** Troca o pavimento exibido (PageUp/PageDown no desenho). */
+function stepPage(d) {
+  const shown = state.result && state.result.ok ? state.result : state.lastGood;
+  const n = shown ? shown.pages.length : 0;
+  const next = state.page + d;
+  if (n <= 1 || next < 0 || next >= n) return;
+  state.page = next;
+  renderLevels();
+  showPage({ keepView: true });
+  if (activeTab() === 'data') renderDataTab();
+}
+$('viewer').addEventListener('keydown', (e) => {
+  if (e.key === 'PageUp') stepPage(1);
+  else if (e.key === 'PageDown') stepPage(-1);
+  else return;
+  e.preventDefault();
+});
+
 $('btn-compile').onclick = () => runCompile();
 
 // vista (planta / isométrica / axonométrica) e sobreposição de circulação
 $('view-mode').value = state.view;
 $('overlay-circ').checked = state.overlay;
 $('overlay-wrap').hidden = state.view !== 'plan';
+$('checks-wrap').hidden = state.view !== 'plan';
 $('view-mode').addEventListener('change', (e) => {
   state.view = e.target.value;
   setPref('archland.view', state.view);
   $('overlay-wrap').hidden = state.view !== 'plan';
+  $('checks-wrap').hidden = state.view !== 'plan';
   runCompile({ fit: true });
 });
 $('overlay-circ').addEventListener('change', (e) => {

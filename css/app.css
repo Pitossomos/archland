@@ -146,6 +146,29 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .stage svg [data-line] { cursor: pointer; }
 .stage svg [data-line]:hover { filter: drop-shadow(0 0 2px rgba(47, 111, 176, 0.9)); }
 .stage.stale svg { opacity: 0.55; }
+.view-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* seletor de pavimentos sobre o desenho */
+.stage-levels { position: absolute; left: 10px; bottom: 10px; display: flex; flex-direction: column-reverse; gap: 4px; z-index: 4; }
+.stage-levels[hidden] { display: none; }
+.stage-levels button { background: rgba(255, 255, 255, 0.94); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); text-align: left; }
+.stage-levels button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* knobs: variáveis numéricas do arquivo */
+.knobs { position: absolute; right: 10px; top: 10px; width: 270px; max-height: calc(100% - 20px); overflow: auto; z-index: 4;
+  background: rgba(255, 255, 255, 0.96); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); padding: 8px 10px; font-size: 12px; }
+.knobs[hidden] { display: none; }
+.view-area.mode-3d .knobs { top: 52px; max-height: calc(100% - 80px); }
+.knobs h4 { margin: 0 0 6px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+.knob { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin: 6px 0; }
+.knob label { font-family: var(--mono); color: var(--ink); cursor: pointer; }
+.knob output { font-family: var(--mono); color: var(--accent-2); }
+.knob input[type=range] { grid-column: 1 / -1; width: 100%; }
+/* marcas das verificações (lint) */
+.stage svg .chk-ov rect { stroke: #d97706; }
+.stage svg .chk-ov circle { fill: #d97706; }
+.stage svg .chk-ov text { fill: #fff; font-family: var(--sans); }
+.stage svg .chk-ov .chk-info rect { stroke: var(--info); }
+.stage svg .chk-ov .chk-info circle { fill: var(--info); }
+.tooltip.multi { white-space: pre-line; max-width: 420px; }
 .zoom-btns { display: inline-flex; gap: 4px; }
 .zoom-btns[hidden] { display: none; }
 /* vista 3D (three.js, pacote oficial archlang-3d) */

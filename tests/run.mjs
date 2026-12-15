@@ -17,6 +17,7 @@ import { wordAt, wordTail, contextAt, signatureHtml, completionsAt, mdToHtml, ho
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { archStreamParser, foldRangeAt, matchBrace, wordClass } from '../js/app/arch-mode.js';
 import { StringStream } from '../vendor/codemirror/codemirror.js';
+import { knobsOf, knobRange, knobText, roomsOfPage, roomInfo, parseSpan, checkMarks } from '../js/app/plan-tools.js';
 import { load3d, build3d, glbOf, refusalPt, warningPt, svgForView, PRESETS_PT } from '../js/app/view3d.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -548,6 +549,47 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(/recorte/.test(warningPt({ code: 'W3D_MIXED_HEIGHT_JOINT', owner: { id: 'a', height: 1000 }, notched: { id: 'b', height: 2800 }, lostMm2: 5 })), 'aviso de junta de alturas diferentes');
   ok(/0,5 mm/.test(warningPt({ code: 'W3D_FLOOR_OVERLAP', rooms: ['a', 'b'], areaMm2: 9 })), 'aviso de pisos sobrepostos');
   ok(warningPt({ code: 'W3D_NOVO', message: 'texto' }) === 'texto', 'aviso desconhecido: texto original');
+}
+
+// ---------------------------------------------------------------- interação na planta (knobs, medidas, verificações)
+{
+  const r = await build(read('08-script.arch'));
+  const ks = knobsOf(r);
+  ok(ks.map((k) => `${k.name}=${k.text}`).join() === 'modulo=1.2m,pe_direito=280cm,largura_wc=1800', `knobs do 08: ${ks.map((k) => k.name + '=' + k.text).join()}`);
+  ok(ks.every((k) => r.src.slice(k.from, k.to) === k.text), 'knobs: posições do literal no código');
+  ok(!ks.some((k) => ['vao', 'area', 'nomes', 'fundo', 'w', 'x0'].includes(k.name)), 'knobs: fora funções, listas, expressões e lets internos');
+  const g = knobRange(ks[0]);
+  ok(g.step === 0.1 && g.min === 0.1 && g.max === 2.4, `faixa de 1.2m: ${JSON.stringify(g)}`);
+  ok(knobRange(ks[2]).step === 10 && knobRange(ks[2]).max === 3600, 'faixa de 1800 (passo 10)');
+  ok(knobText(ks[0], 1.5) === '1.5m' && knobText(ks[1], 300) === '300cm' && knobText(ks[2], 2000) === '2000', 'texto do literal mantém unidade e casas');
+  const neg = knobsOf({ src: 'plan "x" {\n  let d = -2.50 # nota\n}\n', ast: { body: [{ kind: 'let', name: 'd', value: { t: 'num', value: -2.5 }, span: { start: 13, end: 30 }, line: 2 }] } });
+  ok(neg.length === 1 && neg[0].text === '-2.50' && neg[0].decimals === 2 && knobRange(neg[0]).max === 0, 'knob negativo com comentário na linha');
+  // ajuste no código: troca o literal e recompila
+  const k = ks[2];
+  const src2 = r.src.slice(0, k.from) + knobText(k, 2400) + r.src.slice(k.to);
+  const r2 = await build(src2);
+  ok(r2.ok && knobsOf(r2)[2].text === '2400', 'ajuste recompila sem erros');
+  const intro = await build(read('00-introducao.arch'));
+  const rooms = roomsOfPage(intro, 0);
+  const banho = rooms.get('banho');
+  ok(banho && roomInfo(banho) === '7,00 m² · útil 6,11 m² · 3,50 × 2,00 m', `medidas do cômodo: ${roomInfo(banho)}`);
+  const sob = await build(read('06-circulacao-vertical.arch'));
+  ok(roomsOfPage(sob, 1).has('q1') || roomsOfPage(sob, 1).size > 0, 'cômodos do 2º pavimento');
+  ok(roomInfo({ area_m2: 10, net_area_m2: 10, bbox: { w: 5000, h: 2000 }, floor_polygon: [1, 2, 3, 4, 5, 6] }) === '10,00 m² · envolvente 5,00 × 2,00 m', 'cômodo não retangular: envolvente');
+  ok(parseSpan('12:40').start === 12 && parseSpan('12:40').end === 40 && parseSpan('7').end === 7 && parseSpan('') === null, 'data-span');
+  const marks = checkMarks([
+    { severity: 'warning', code: 'W_A', message: 'a', span: [10, 20] },
+    { severity: 'warning', code: 'W_A', message: 'a', span: [10, 20] },
+    { severity: 'info', code: 'I_B', message: 'b', file: 'lib/x.arch', mainLine: 3 },
+    { severity: 'error', code: 'E', message: 'e', span: [0, 100] },
+  ], [{ start: 10, line: 1 }, { start: 19, line: 1 }, { start: 20, line: 2 }, { start: 50, line: 3 }]);
+  ok(marks.get(0).length === 1 && marks.has(1) && !marks.has(2), 'marcas pelo trecho (sem repetir o mesmo aviso)');
+  ok(marks.get(3) && marks.get(3)[0].code === 'I_B', 'marcas de módulo importado pela linha do import');
+  ok(![...marks.values()].flat().some((x) => x.code === 'E'), 'erros não viram marcas');
+  // o lint oficial casa com elementos do desenho do 00 (spans no formato início:fim)
+  const lint = Arch.lintReport(intro.src, { world: intro.world });
+  const els = [...intro.pages[0].svg.matchAll(/data-span="(\d+):(\d+)"/g)].map((m) => ({ start: +m[1], line: 0 }));
+  ok(lint.diagnostics.length && checkMarks(lint.diagnostics, els).size > 0, 'avisos do lint marcam elementos do desenho');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

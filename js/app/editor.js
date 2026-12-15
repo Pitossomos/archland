@@ -223,6 +223,17 @@ export class Editor {
     this.view.dispatch(tr);
   }
 
+  /**
+   * Troca um trecho por um ajuste contínuo (controle deslizante): ajustes seguidos (menos de
+   * 0,5 s entre eles) viram um passo só de desfazer, como digitação; o cursor não se move.
+   */
+  adjustRange(start, end, text) {
+    this.view.dispatch({
+      changes: { from: start, to: end, insert: text },
+      annotations: Transaction.userEvent.of('input.type.knob'),
+    });
+  }
+
   /** Insere `text` numa linha nova depois de `line`, com a mesma indentação (desfazível com Ctrl+Z). */
   insertLineAfter(line, text) {
     const doc = this.view.state.doc;

@@ -33,6 +33,12 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
     verificado item a item;
   - impacto de alterações contra uma versão de referência, o exemplo original ou outro arquivo: o que mudou,
     por quê, avisos que surgiram ou sumiram e variação de áreas e de percursos.
+- **Interação na planta**: parar o mouse sobre um cômodo mostra área, área útil e dimensões; a opção
+  *verificações* marca no desenho (moldura e “!”) os elementos com avisos do lint oficial, com a mensagem
+  na dica; o seletor de pavimentos fica sobre o desenho (PageUp/PageDown trocam).
+- **Ajustes** (knobs): um controle deslizante por variável numérica do plan (`let largura = 1800`,
+  `let modulo = 1.2m`): arrastar reescreve o valor no código (mesma unidade) e recompila; um arraste é um
+  passo de desfazer.
 - **3D interativo** (three.js) pelo pacote oficial `@chanmeng666/archlang-3d`: a animação do playground
   (a planta sobe do desenho do compilador), câmera livre (girar, mover, ampliar), câmeras Iso, Topo,
   Norte, Leste, Sul e Oeste, linha do tempo, um pavimento ou todos, e avisos do 3D em português.
@@ -129,6 +135,7 @@ index.html, css/app.css      interface
 js/app/engine.js             ponte com o compilador oficial (imports, compile, describe, diagnósticos, vistas)
 js/app/exports.js            exportações (DXF, TXT, Plan JSON, CSVs, ZIP, documento de impressão)
 js/app/editor.js             editor (CodeMirror 6); arch-mode.js: realce, indentação e dobra da linguagem
+js/app/plan-tools.js         knobs, medidas do cômodo e marcas das verificações (funções puras)
 js/app/assist.js             assistência de edição (funções puras); assist-ui.js: ligação ao editor
 js/app/                      visualizador, painéis, verificação, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)

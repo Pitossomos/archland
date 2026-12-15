@@ -3,7 +3,8 @@
 // (posição no código), data-arch-id, data-arch-kind e data-arch-label; aqui viram data-line.
 
 export class Viewer {
-  constructor({ viewer, stage, empty, tooltip, info, onPick }) {
+  constructor({ viewer, stage, empty, tooltip, info, onPick, describe }) {
+    this.describe = describe || (() => []); // linhas extras da dica (medidas, avisos) de um elemento
     this.el = viewer;
     this.stage = stage;
     this.empty = empty;
@@ -32,6 +33,7 @@ export class Viewer {
       return;
     }
     this.empty.hidden = true;
+    this.tooltip.hidden = true; // a dica era do desenho anterior
     const prevW = this.svgW, prevH = this.svgH;
     this.stage.innerHTML = svgText;
     const svg = this.stage.querySelector('svg');
@@ -188,10 +190,17 @@ export class Viewer {
     const id = g.getAttribute('data-id') || '';
     const label = g.getAttribute('data-arch-label') || '';
     const name = label && label !== id && label !== kind ? ` “${label}”` : '';
-    this.tooltip.textContent = `${KIND_PT[kind] || kind}${id ? ' · ' + id : ''}${name} — linha ${g.getAttribute('data-line')}`;
-    this.tooltip.style.left = `${e.clientX - r.left + 12}px`;
-    this.tooltip.style.top = `${e.clientY - r.top + 12}px`;
+    const extra = this.describe(g) || [];
+    this.tooltip.textContent = [`${KIND_PT[kind] || kind}${id ? ' · ' + id : ''}${name} — linha ${g.getAttribute('data-line')}`, ...extra].join('\n');
+    this.tooltip.classList.toggle('multi', extra.length > 0);
     this.tooltip.hidden = false;
+    // dentro do visualizador: vira para a esquerda/para cima perto das bordas
+    const tw = this.tooltip.offsetWidth, th = this.tooltip.offsetHeight;
+    let x = e.clientX - r.left + 12, y = e.clientY - r.top + 12;
+    if (x + tw > r.width - 4) x = Math.max(4, e.clientX - r.left - tw - 12);
+    if (y + th > r.height - 4) y = Math.max(4, e.clientY - r.top - th - 12);
+    this.tooltip.style.left = `${x}px`;
+    this.tooltip.style.top = `${y}px`;
   }
 
   pick(e) {
