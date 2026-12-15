@@ -55,6 +55,9 @@ export function renderHelp(el, compiler = {}) {
 <code>Ctrl+Shift+[</code>/<code>]</code> dobra e desdobra o bloco (ou clique em ▾ na margem) · <code>F8</code> vai ao próximo diagnóstico · <code>Ctrl+Shift+M</code> lista os diagnósticos.
 Erros e avisos ficam sublinhados no código e marcados na margem; parar o mouse sobre eles mostra a mensagem e o botão <em>Corrigir</em>, quando houver.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
+<p><strong>Na planta</strong>: parar o mouse sobre um cômodo mostra área, área útil e dimensões · <em>verificações</em> marca os elementos com avisos do lint (os mesmos da aba Verificação; a mensagem aparece na dica) ·
+<em>circulação</em> desenha os caminhos da entrada a cada cômodo · em plantas com pavimentos, o seletor fica no canto do desenho (<code>PageUp</code>/<code>PageDown</code> trocam) ·
+<em>Ajustes</em> aparece quando o plan tem variáveis numéricas (<code>let largura = 1800</code>): cada uma ganha um controle deslizante que reescreve o valor no código e recompila (<code>Ctrl+Z</code> desfaz o arraste inteiro).</p>
 <p><strong>3D interativo</strong> (pacote oficial <code>@chanmeng666/archlang-3d</code>, three.js): escolha <em>3D interativo</em> na vista. ▶ toca a animação (a planta sobe do desenho), a barra percorre a linha do tempo ·
 arraste para girar, botão direito ou dois dedos para mover, role para ampliar; com a vista em foco, setas giram e <code>+</code>/<code>−</code> ampliam ·
 Iso, Topo, Norte, Leste, Sul e Oeste são câmeras prontas; <em>Reiniciar</em> volta à câmera da animação · em plantas com pavimentos, escolha um ou todos.

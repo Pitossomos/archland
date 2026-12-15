@@ -101,6 +101,8 @@
             <option value="axon">Axonométrica</option>
           </select>
           <label class="toggle" id="overlay-wrap" title="Caminhos da entrada a cada cômodo, gargalos e rotas (modelo de circulação oficial)"><input type="checkbox" id="overlay-circ"> circulação</label>
+          <label class="toggle" id="checks-wrap" title="Marca no desenho os elementos com avisos do lint oficial (os mesmos da aba Verificação); pare o mouse sobre eles para ler"><input type="checkbox" id="overlay-checks"> verificações <span class="badge warn" id="checks-badge" hidden></span></label>
+          <button class="small" id="btn-knobs" hidden aria-expanded="false" title="Controles deslizantes para as variáveis numéricas (let) do arquivo">Ajustes</button>
           <div class="levels" id="levels"></div>
           <span class="spacer"></span>
           <span class="hint" id="view-note"></span>
@@ -111,6 +113,7 @@
             <button class="small" id="zoom-in" title="Aproximar (+)">+</button>
           </span>
         </div>
+        <div class="view-area" id="view-area">
         <div class="viewer" id="viewer" tabindex="0" aria-label="Desenho: arraste para mover, role para ampliar, clique num elemento para ir ao código">
           <div class="stage" id="stage"></div>
           <div class="empty" id="viewer-empty" hidden>Nada para desenhar ainda.</div>
@@ -121,6 +124,9 @@
           <div class="v3d-msg" id="v3d-msg" hidden></div>
           <div class="v3d-bar" id="v3d-bar"></div>
           <div class="v3d-hint" id="v3d-hint"></div>
+        </div>
+        <div class="stage-levels" id="stage-levels" hidden role="group" aria-label="Pavimento exibido"></div>
+        <div class="knobs" id="knobs" hidden role="group" aria-label="Ajustes das variáveis"></div>
         </div>
       </div>
 
