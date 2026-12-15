@@ -55,6 +55,7 @@ export function renderHelp(el, compiler = {}) {
 <code>Ctrl+Shift+[</code>/<code>]</code> dobra e desdobra o bloco (ou clique em ▾ na margem) · <code>F8</code> vai ao próximo diagnóstico · <code>Ctrl+Shift+M</code> lista os diagnósticos.
 Erros e avisos ficam sublinhados no código e marcados na margem; parar o mouse sobre eles mostra a mensagem e o botão <em>Corrigir</em>, quando houver.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
+<p><strong>Tema do desenho</strong>: troca as cores do desenho pelas de um tema do compilador (Blueprint, Monocromático, Escuro, Apresentação, Renderizado), por cima do <code>theme</code> do arquivo; vale para a tela e para SVG, PNG e PDF e não muda o código. A compilação roda em segundo plano (Web Worker): a interface segue respondendo.</p>
 <p><strong>Na planta</strong>: parar o mouse sobre um cômodo mostra área, área útil e dimensões · <em>verificações</em> marca os elementos com avisos do lint (os mesmos da aba Verificação; a mensagem aparece na dica) ·
 <em>circulação</em> desenha os caminhos da entrada a cada cômodo · em plantas com pavimentos, o seletor fica no canto do desenho (<code>PageUp</code>/<code>PageDown</code> trocam) ·
 <em>Ajustes</em> aparece quando o plan tem variáveis numéricas (<code>let largura = 1800</code>): cada uma ganha um controle deslizante que reescreve o valor no código e recompila (<code>Ctrl+Z</code> desfaz o arraste inteiro).</p>

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Arch, compilePlan, joinPath, lineIndex, importSpecs, buildWorld, topModule } from '../js/app/engine.js';
+import { Arch, compilePlan, compileCore, hydrate, ensureScenes, THEME_NAMES, joinPath, lineIndex, importSpecs, buildWorld, topModule } from '../js/app/engine.js';
 import { renderData, renderDiagnostics } from '../js/app/panels.js';
 const renderDiagHtml = (diags) => { const el = { innerHTML: '' }; renderDiagnostics(el, diags); return el.innerHTML; };
 import {
@@ -45,14 +45,14 @@ for (const [file, sha] of Object.entries(manifest.files)) {
 ok(fs.existsSync(path.join(vendorDir, 'LICENSE')) && fs.existsSync(path.join(vendorDir, 'THIRD-PARTY-NOTICES.md')), 'licenças do compilador ausentes');
 console.log(`compilador oficial ${manifest.name} ${manifest.version} (${Object.keys(manifest.files).length} módulos)`);
 // bibliotecas empacotadas (scripts/vendor-libs.mjs): versões do package.json e arquivos intactos
-for (const lib of ['codemirror', 'archlang3d']) {
+for (const lib of ['codemirror', 'archlang3d', 'fonts']) {
   const dir = path.join(root, 'vendor', lib);
   const man = JSON.parse(fs.readFileSync(path.join(dir, 'VERSION.json'), 'utf8'));
   for (const [name, version] of Object.entries(man.packages)) {
     if (pkg.devDependencies[name]) ok(pkg.devDependencies[name] === version, `vendor/${lib}: ${name} ${version} ≠ package.json ${pkg.devDependencies[name]}`);
   }
   for (const [file, sha] of Object.entries(man.files)) {
-    const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, file), 'utf8')).digest('hex');
+    const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, file))).digest('hex');
     ok(got === sha, `vendor/${lib}/${file} alterado (sha256 não confere): rode npm run vendor`);
   }
   ok(fs.existsSync(path.join(dir, 'LICENSES.md')), `vendor/${lib}: licenças ausentes`);
@@ -233,7 +233,7 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const plain = results['02-comodos.arch'].pages[0];
   ok(circ.ok && circ.pages[0].displaySvg.length > plain.svg.length, 'sobreposição de circulação desenhada na tela');
   ok(circ.pages[0].svg === plain.svg && dxfOf(circ.pages[0]) === dxfOf(plain), 'sobreposição fora do SVG, DXF e TXT exportados');
-  ok(circ.optsKey === 'plan|circulation' && plain.displaySvg === plain.svg, 'opções de desenho registradas');
+  ok(circ.optsKey === 'plan|circulation|' && plain.displaySvg === plain.svg, 'opções de desenho registradas');
   ok(results['02-comodos.arch'].view === null, 'sem vista pedida, nenhuma compilação extra');
 }
 { // link do playground: mesmo formato #z= que o site lê
@@ -549,6 +549,37 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(/recorte/.test(warningPt({ code: 'W3D_MIXED_HEIGHT_JOINT', owner: { id: 'a', height: 1000 }, notched: { id: 'b', height: 2800 }, lostMm2: 5 })), 'aviso de junta de alturas diferentes');
   ok(/0,5 mm/.test(warningPt({ code: 'W3D_FLOOR_OVERLAP', rooms: ['a', 'b'], areaMm2: 9 })), 'aviso de pisos sobrepostos');
   ok(warningPt({ code: 'W3D_NOVO', message: 'texto' }) === 'texto', 'aviso desconhecido: texto original');
+}
+
+// ---------------------------------------------------------------- worker (dados clonáveis) e temas
+{
+  // o que atravessa o postMessage: compileCore → structuredClone (sem cenas) → hydrate
+  for (const f of ['08-script.arch', '06-circulacao-vertical.arch', 'casa-terrea.arch']) {
+    const src = read(f);
+    const direct = await build(src);
+    const { files, parents } = await buildWorld(src, fetchModule);
+    const core = compileCore(src, files, parents, {});
+    for (const p of core.pages) p.scene = null;
+    core.scenes = false;
+    const r = hydrate(structuredClone(core), { files, parents });
+    ok(r.ok === direct.ok && r.pages.length === direct.pages.length && r.pages.every((p, i) => p.svg === direct.pages[i].svg), `worker: mesmo desenho (${f})`);
+    ok(JSON.stringify(r.diagnostics) === JSON.stringify(direct.diagnostics) && JSON.stringify(r.model) === JSON.stringify(direct.model), `worker: mesmos diagnósticos e describe (${f})`);
+    const ids = [...direct.pages[0].svg.matchAll(/data-arch-id="([^"]+)"/g)].map((m) => m[1]).slice(0, 40);
+    ok(ids.every((id) => r.lineOfAnyId(id) === direct.lineOfAnyId(id)) && r.lineOf(500) === direct.lineOf(500), `worker: posições no código (${f})`);
+    ok(knobsOf(r).length === knobsOf(direct).length, `worker: AST clonado serve aos ajustes (${f})`);
+    ensureScenes(r);
+    ok(r.scenes === true && r.pages.every((p, i) => dxfOf(p) === dxfOf(direct.pages[i]) && asciiOf(p) === asciiOf(direct.pages[i])), `worker: DXF e TXT iguais depois de ensureScenes (${f})`);
+  }
+  ok(THEME_NAMES.join() === 'blueprint,mono,dark,presentation,rendered', `temas do compilador: ${THEME_NAMES.join()}`);
+  const src = read('00-introducao.arch');
+  const base = await build(src);
+  const dark = await compilePlan(src, { fetchModule, theme: 'dark' });
+  ok(dark.ok && dark.pages[0].svg !== base.pages[0].svg && dark.theme === 'dark' && dark.optsKey === 'plan||dark', 'tema escuro muda o desenho e entra nas opções');
+  ok(JSON.stringify(dark.model) === JSON.stringify(base.model), 'tema não muda os dados');
+  const bad = await compilePlan(src, { fetchModule, theme: 'inexistente' });
+  ok(bad.theme === '' && bad.pages[0].svg === base.pages[0].svg, 'tema desconhecido: desenho do arquivo');
+  const dk = ensureScenes(Object.assign(await compilePlan(src, { fetchModule, theme: 'blueprint' }), { scenes: false }));
+  ok(dk.pages[0].scene && dxfOf(dk.pages[0]).length > 1000, 'ensureScenes recompila com o tema');
 }
 
 // ---------------------------------------------------------------- interação na planta (knobs, medidas, verificações)

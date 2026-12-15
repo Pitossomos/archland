@@ -33,6 +33,10 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
     verificado item a item;
   - impacto de alterações contra uma versão de referência, o exemplo original ou outro arquivo: o que mudou,
     por quê, avisos que surgiram ou sumiram e variação de áreas e de percursos.
+- **Temas de desenho** do compilador (Blueprint, Monocromático, Escuro, Apresentação, Renderizado) por
+  cima do tema do arquivo, na tela e no SVG, PNG e PDF, sem mudar o código.
+- Compilação num **Web Worker**: a interface não trava enquanto o compilador trabalha (sem Worker, compila
+  no próprio thread). Fontes Inter e JetBrains Mono incluídas no site (`vendor/fonts/`, SIL OFL 1.1).
 - **Interação na planta**: parar o mouse sobre um cômodo mostra área, área útil e dimensões; a opção
   *verificações* marca no desenho (moldura e “!”) os elementos com avisos do lint oficial, com a mensagem
   na dica; o seletor de pavimentos fica sobre o desenho (PageUp/PageDown trocam).
@@ -89,7 +93,7 @@ os testes conferem). Para atualizar:
 
 ```bash
 npm install -D -E @chanmeng666/archlang@<versão>
-npm run vendor                   # regenera vendor/archlang/, vendor/codemirror/ e vendor/archlang3d/
+npm run vendor                   # regenera vendor/archlang/, vendor/codemirror/, vendor/archlang3d/ e vendor/fonts/
 npm test
 ```
 
@@ -140,6 +144,8 @@ js/app/assist.js             assistência de edição (funções puras); assist-
 js/app/                      visualizador, painéis, verificação, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)
 vendor/codemirror/           editor CodeMirror 6 empacotado (gerado por scripts/vendor-libs.mjs)
+vendor/fonts/                Inter e JetBrains Mono (subconjuntos latinos), idem
+js/app/compile-worker.js     Web Worker de compilação; compile-client.js: fila e retorno ao thread principal
 vendor/archlang3d/           3D oficial (archlang-3d + three.js), idem; js/app/view3d.js: vista e GLB
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
 examples/                    exemplos .arch + index.json

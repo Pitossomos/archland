@@ -95,3 +95,38 @@ for (const b of BUNDLES) {
   await writeFile(join(out, 'VERSION.json'), JSON.stringify(manifest, null, 2) + '\n');
   console.log(`vendor/${b.name}/: ${Object.keys(files).length} arquivo(s), ${(total / 1024).toFixed(0)} KiB (${infos.length} pacotes)`);
 }
+
+// ---------------------------------------------------------------- fontes (tipografia da interface)
+// Só os subconjuntos latino e latino estendido (português) das fontes variáveis, com o CSS
+// @font-face reescrito para os arquivos copiados para vendor/fonts/.
+const FONTS = ['@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono'];
+{
+  const out = join(root, 'vendor', 'fonts');
+  await rm(out, { recursive: true, force: true });
+  await mkdir(out, { recursive: true });
+  const files = {};
+  const infos = [];
+  let css = '/* Gerado por scripts/vendor-libs.mjs: fontes da interface (SIL OFL 1.1, ver LICENSES.md) */\n';
+  for (const name of FONTS) {
+    const dir = join(root, 'node_modules', name);
+    infos.push(await pkgInfo(name));
+    const src = await readFile(join(dir, 'index.css'), 'utf8');
+    for (const m of src.matchAll(/\/\* ([a-z0-9-]+) \*\/\s*(@font-face\s*\{[^}]*\})/g)) {
+      if (!/-latin(-ext)?-wght-normal$/.test(m[1])) continue;
+      const block = m[2].replace(/url\(\.\/files\/([^)]+)\)/g, (_, f) => `url(${f})`);
+      css += `\n/* ${m[1]} */\n${block}\n`;
+      for (const u of block.matchAll(/url\(([^)]+)\)/g)) {
+        const data = await readFile(join(dir, 'files', u[1]));
+        await writeFile(join(out, u[1]), data);
+        files[u[1]] = createHash('sha256').update(data).digest('hex');
+      }
+    }
+  }
+  await writeFile(join(out, 'fonts.css'), css);
+  files['fonts.css'] = createHash('sha256').update(css).digest('hex');
+  const texts = infos.map((i) => `## ${i.name} ${i.version} (${i.license})\n\n${i.text || '(sem arquivo de licença no pacote)'}\n`).join('\n');
+  await writeFile(join(out, 'LICENSES.md'), `# Licenças de vendor/fonts/\n\nGerado por scripts/vendor-libs.mjs.\n\n${texts}`);
+  const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
+  await writeFile(join(out, 'VERSION.json'), JSON.stringify({ packages: Object.fromEntries(infos.map((i) => [i.name, i.version])), files: sorted }, null, 2) + '\n');
+  console.log(`vendor/fonts/: ${Object.keys(files).length} arquivo(s) (${infos.length} pacotes)`);
+}

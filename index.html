@@ -6,6 +6,8 @@
   <title>Archland — editor e visualizador de plantas ArchLang (.arch)</title>
   <meta name="description" content="Editor e visualizador no navegador para plantas baixas escritas em ArchLang (.arch): código à esquerda, desenho à direita, dados e diagnósticos.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d3557'/%3E%3Cpath d='M7 25V7h18v18H7zm3-3h5v-5h-5v5zm0-8h12V10H10v4zm8 8h4v-5h-4v5z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -99,6 +101,14 @@
             <option value="3d">3D interativo</option>
             <option value="iso">Isométrica</option>
             <option value="axon">Axonométrica</option>
+          </select>
+          <select id="render-theme" class="small" title="Tema de cores do compilador por cima do tema do arquivo; vale para a tela e para SVG, PNG e PDF (não muda o código)" aria-label="Tema do desenho">
+            <option value="">Tema do arquivo</option>
+            <option value="blueprint">Blueprint</option>
+            <option value="mono">Monocromático</option>
+            <option value="dark">Escuro</option>
+            <option value="presentation">Apresentação</option>
+            <option value="rendered">Renderizado</option>
           </select>
           <label class="toggle" id="overlay-wrap" title="Caminhos da entrada a cada cômodo, gargalos e rotas (modelo de circulação oficial)"><input type="checkbox" id="overlay-circ"> circulação</label>
           <label class="toggle" id="checks-wrap" title="Marca no desenho os elementos com avisos do lint oficial (os mesmos da aba Verificação); pare o mouse sobre eles para ler"><input type="checkbox" id="overlay-checks"> verificações <span class="badge warn" id="checks-badge" hidden></span></label>
