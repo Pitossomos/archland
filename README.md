@@ -6,9 +6,11 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 (o mesmo do playground) e roda inteiro no navegador: site estático, sem servidor, pronto para o GitHub Pages.
 
 - **Código à esquerda, desenho à direita**, recompilando enquanto você digita.
-- Clique num elemento do desenho para ir à linha do código; erros e avisos marcados nas linhas, com o
-  código do erro, as dicas, a explicação do catálogo oficial e o botão *Corrigir* quando o compilador
-  traz a correção.
+- Editor **CodeMirror 6**: realce da linguagem, dobra de blocos `{ … }`, indentação automática,
+  procurar e substituir (`Ctrl+F`), desfazer/refazer, várias seleções, mover linhas (`Alt+↑/↓`).
+- Clique num elemento do desenho para ir à linha do código; erros e avisos sublinhados no próprio código
+  e marcados na margem, com o código do erro, as dicas, a explicação do catálogo oficial e o botão
+  *Corrigir* quando o compilador traz a correção.
 - **Assistência de edição** com os serviços de linguagem do compilador:
   - autocompletar ao digitar ou com `Ctrl+Espaço`, com a documentação de cada item;
   - documentação ao parar o mouse sobre palavras-chave e variáveis;
@@ -76,9 +78,14 @@ os testes conferem). Para atualizar:
 
 ```bash
 npm install -D -E @chanmeng666/archlang@<versão>
-npm run vendor                   # regenera vendor/archlang/
+npm run vendor                   # regenera vendor/archlang/ e vendor/codemirror/
 npm test
 ```
+
+O editor (CodeMirror 6, MIT) fica em `vendor/codemirror/`: um módulo ES empacotado com esbuild a partir
+de `scripts/entries/codemirror.mjs`, com as licenças de cada pacote em `LICENSES.md` e as versões em
+`VERSION.json` (conferidas pelos testes e pelo CI). Para atualizar, troque as versões em `package.json`
+(`npm install -D -E @codemirror/<pacote>@<versão>`) e rode `npm run vendor`.
 
 `js/app/engine.js` é a ponte com a API oficial: lê os `import` recursivamente e monta o *World*
 (`makeVirtualWorld`), compila com `annotate` (posições `data-span` para o clique-para-código), roda o
@@ -111,8 +118,11 @@ componentes são exportados).
 index.html, css/app.css      interface
 js/app/engine.js             ponte com o compilador oficial (imports, compile, describe, diagnósticos, vistas)
 js/app/exports.js            exportações (DXF, TXT, Plan JSON, CSVs, ZIP, documento de impressão)
-js/app/                      editor, visualizador, painéis, armazenamento local, referência
+js/app/editor.js             editor (CodeMirror 6); arch-mode.js: realce, indentação e dobra da linguagem
+js/app/assist.js             assistência de edição (funções puras); assist-ui.js: ligação ao editor
+js/app/                      visualizador, painéis, verificação, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)
+vendor/codemirror/           editor CodeMirror 6 empacotado (gerado por scripts/vendor-libs.mjs)
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)

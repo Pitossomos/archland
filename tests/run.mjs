@@ -15,6 +15,8 @@ import {
 import { decodeShare } from '../js/app/storage.js';
 import { wordAt, wordTail, contextAt, signatureHtml, completionsAt, mdToHtml, hoverAt, signatureAt, definitionAt, applyEdits, renameAt, quickFixesAt, formatSource, repairSource, finishSource, changesHtml, explainHtml } from '../js/app/assist.js';
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
+import { archStreamParser, foldRangeAt, matchBrace, wordClass } from '../js/app/arch-mode.js';
+import { StringStream } from '../vendor/codemirror/codemirror.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -40,6 +42,20 @@ for (const [file, sha] of Object.entries(manifest.files)) {
 }
 ok(fs.existsSync(path.join(vendorDir, 'LICENSE')) && fs.existsSync(path.join(vendorDir, 'THIRD-PARTY-NOTICES.md')), 'licenças do compilador ausentes');
 console.log(`compilador oficial ${manifest.name} ${manifest.version} (${Object.keys(manifest.files).length} módulos)`);
+// bibliotecas empacotadas (scripts/vendor-libs.mjs): versões do package.json e arquivos intactos
+for (const lib of ['codemirror']) {
+  const dir = path.join(root, 'vendor', lib);
+  const man = JSON.parse(fs.readFileSync(path.join(dir, 'VERSION.json'), 'utf8'));
+  for (const [name, version] of Object.entries(man.packages)) {
+    if (pkg.devDependencies[name]) ok(pkg.devDependencies[name] === version, `vendor/${lib}: ${name} ${version} ≠ package.json ${pkg.devDependencies[name]}`);
+  }
+  for (const [file, sha] of Object.entries(man.files)) {
+    const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, file), 'utf8')).digest('hex');
+    ok(got === sha, `vendor/${lib}/${file} alterado (sha256 não confere): rode npm run vendor`);
+  }
+  ok(fs.existsSync(path.join(dir, 'LICENSES.md')), `vendor/${lib}: licenças ausentes`);
+  console.log(`vendor/${lib}: ${Object.keys(man.packages).length} pacotes`);
+}
 
 // 2) exemplos e bibliotecas
 const index = JSON.parse(fs.readFileSync(path.join(exDir, 'index.json'), 'utf8'));
@@ -447,6 +463,53 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const s8 = read('08-script.arch');
   const f8 = finishSource(s8, { only: 'sheet', world: results['08-script.arch'].world });
   ok(!f8.unresolved.some((u) => /does not compile/.test(u.reason)), 'finish com imports usa o mundo dos módulos');
+}
+
+{ // editor: realce, indentação e dobra de blocos da linguagem (arch-mode.js)
+  const tokens = (text) => {
+    const st = archStreamParser.startState(2);
+    const out = [];
+    const indents = [];
+    for (const line of text.split('\n')) {
+      indents.push(archStreamParser.indent(st, line.trim(), { unit: 2 }));
+      const s = new StringStream(line, 2, 2);
+      while (!s.eol()) {
+        const style = archStreamParser.token(s, st);
+        if (s.pos === s.start) throw new Error('tokenizador parado em ' + JSON.stringify(line));
+        if (style) out.push(`${s.current()}:${style}`);
+        s.start = s.pos;
+      }
+    }
+    return { out, indents };
+  };
+  const t1 = tokens('plan "Casa {n + 1} x" {\n  room id=sala at (0,0) size 4000x3500 uses living # nota "{"\n  let w = min(3, 4.5m)\n}');
+  const has = (tok) => t1.out.includes(tok);
+  ok(has('plan:keyword') && has('room:typeName') && has('at:propertyName') && has('living:atom'), 'realce: palavra-chave, elemento, cláusula e valor');
+  ok(has('sala:labelName') && has('4000x3500:number') && has('4.5m:number') && has('min:variableName.standard'), 'realce: id, dimensão, unidade e função');
+  ok(has('{:string.special') && has('n:variableName') && has('1:number') && has('}:string.special'), 'realce: interpolação dentro do texto é código');
+  ok(has('# nota "{":comment'), 'realce: comentário até o fim da linha (com aspas e chaves dentro)');
+  ok(t1.indents.join() === '0,2,2,0', `indentação pelas chaves: ${t1.indents.join()}`);
+  const t2 = tokens('label "aberto\nroom id=x');
+  ok(t2.out.includes('room:typeName'), 'texto não fechado não atravessa a linha');
+  ok(wordClass('door') === 'typeName' && wordClass('uses') === 'propertyName' && wordClass('true') === 'bool' && wordClass('qualquer') === 'variableName', 'classes de palavras');
+  for (const f of index.examples.map((e) => e.file)) {
+    let fine = true;
+    try { tokens(read(f)); } catch (e) { fine = false; }
+    ok(fine, `tokenizador percorre ${f}`);
+  }
+  const src = 'plan "a }" {\n  level 1 { # x {\n    room id=x label "}"\n  }\n  dim from (0,0) to (1,0) { }\n}\n';
+  const lineAt = (n) => { const ls = src.split('\n'); let a = 0; for (let i = 0; i < n; i++) a += ls[i].length + 1; return [a, a + ls[n].length]; };
+  const f0 = foldRangeAt(src, ...lineAt(0));
+  ok(f0 && src[f0.to] === '}' && f0.to === src.lastIndexOf('}'), 'dobra: bloco do plan até a última chave (ignora "}" em texto)');
+  const f1 = foldRangeAt(src, ...lineAt(1));
+  ok(f1 && src.slice(f1.from, f1.to).includes('label "}"') && src.slice(f1.to).startsWith('}\n  dim'), 'dobra: bloco do level (ignora chaves em texto e comentário)');
+  ok(foldRangeAt(src, ...lineAt(2)) === null && foldRangeAt(src, ...lineAt(4)) === null, 'dobra: só linhas que terminam com "{" e fecham adiante');
+  ok(matchBrace('{ "{" # }\n }', 0) === 11 && matchBrace('{ a', 0) === -1, 'chave correspondente');
+  const t3 = tokens('label "{str("}")} m²" uses living');
+  ok(t3.out.includes('"}":string') && t3.out.includes(' m²":string') && t3.out.includes('uses:propertyName'), `texto dentro de interpolação: ${t3.out.join(' ')}`);
+  const nested = 'plan "x" {\n  notes "{str("}")}"\n}\n';
+  const fn = foldRangeAt(nested, 0, nested.indexOf('\n'));
+  ok(fn && fn.to === nested.lastIndexOf('}'), 'dobra: ignora "}" em texto dentro de interpolação');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

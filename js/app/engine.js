@@ -197,6 +197,8 @@ export async function compilePlan(src, { fetchModule = async () => null, view = 
       file: j.file || null,
       line: j.line || 1,
       col: j.col || 1,
+      // trecho no arquivo principal (offsets), para sublinhar no editor
+      span: !j.file && d.span && typeof d.span.start === 'number' ? { start: d.span.start, end: d.span.end } : null,
       // correções do compilador (posições no arquivo principal; as de módulos ficam de fora)
       fixes: !j.file && Array.isArray(d.fixes)
         ? d.fixes.filter((f) => f && Array.isArray(f.edits) && f.edits.length).map((f) => ({ title: f.title, applicability: f.applicability || '', edits: f.edits }))

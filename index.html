@@ -69,16 +69,11 @@
         <span class="pane-title">Código</span>
         <span class="hint" id="cursor-pos">L1:C1</span>
         <span class="spacer"></span>
+        <button id="btn-search" class="small" title="Procurar e substituir (Ctrl+F)">Procurar</button>
         <label class="toggle"><input type="checkbox" id="auto-compile" checked> compilar ao digitar</label>
         <button id="btn-compile" class="small" title="Compilar (Ctrl+Enter)">Compilar</button>
       </div>
-      <div class="editor" id="editor">
-        <div class="gutter" id="gutter" aria-hidden="true"></div>
-        <div class="code-wrap">
-          <pre class="highlight" id="highlight" aria-hidden="true"></pre>
-          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Código ArchLang"></textarea>
-        </div>
-      </div>
+      <div class="editor" id="editor"></div>
       <div class="statusbar" id="statusbar">
         <span id="status-text">Pronto.</span>
       </div>

@@ -49,9 +49,13 @@ export function renderHelp(el, compiler = {}) {
 <p>O Archland edita e visualiza plantas escritas em <strong>ArchLang</strong> (<code>.arch</code>), uma linguagem declarativa de plantas baixas
 (<a href="https://archlang.uk" target="_blank" rel="noopener">archlang.uk</a>). A compilação usa o <strong>compilador oficial</strong>
 <code>@chanmeng666/archlang</code>${ver} (licença MIT), incluído no site: tudo roda no seu navegador, sem servidor.</p>
-<p><strong>Atalhos:</strong> <code>Ctrl+Enter</code> compila · <code>Ctrl+S</code> salva no navegador · <code>Ctrl+/</code> comenta · <code>Tab</code>/<code>Shift+Tab</code> indenta.
+<p><strong>Editor</strong> (CodeMirror 6): <code>Ctrl+Enter</code> compila · <code>Ctrl+S</code> salva no navegador · <code>Ctrl+Z</code>/<code>Ctrl+Y</code> desfaz e refaz ·
+<code>Ctrl+F</code> procura e substitui (<code>F3</code> próxima, <code>Ctrl+D</code> seleciona a próxima ocorrência) · <code>Ctrl+Alt+G</code> vai para a linha ·
+<code>Ctrl+/</code> comenta · <code>Tab</code>/<code>Shift+Tab</code> indenta (<code>Esc</code> e depois <code>Tab</code> sai do editor) · <code>Alt+↑</code>/<code>Alt+↓</code> move a linha ·
+<code>Ctrl+Shift+[</code>/<code>]</code> dobra e desdobra o bloco (ou clique em ▾ na margem) · <code>F8</code> vai ao próximo diagnóstico · <code>Ctrl+Shift+M</code> lista os diagnósticos.
+Erros e avisos ficam sublinhados no código e marcados na margem; parar o mouse sobre eles mostra a mensagem e o botão <em>Corrigir</em>, quando houver.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
-<p><strong>Assistência de edição</strong> (serviços de linguagem do compilador oficial): <code>Ctrl+Espaço</code> sugere (também aparece ao digitar; <code>Enter</code>/<code>Tab</code> aceita) ·
+<p><strong>Assistência de edição</strong> (serviços de linguagem do compilador oficial): <code>Ctrl+Espaço</code> sugere (também aparece ao digitar; <code>Enter</code>/<code>Tab</code> aceita; ao lado, a documentação do item) ·
 parar o mouse sobre uma palavra-chave ou variável mostra a documentação · ao abrir parênteses de função ou componente aparece a assinatura ·
 <code>F12</code> ou <code>Ctrl+clique</code> vai à definição (também de <code>id=</code>) · <code>F2</code> renomeia variável, parâmetro ou componente ·
 <code>Ctrl+.</code> lista as correções do compilador para o trecho · <code>Shift+Alt+F</code> formata.

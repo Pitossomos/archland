@@ -9,7 +9,8 @@ import {
 } from './exports.js';
 import { renderHelp } from './help.js';
 import { VerifyPanel } from './verify.js';
-import { EditorAssist, applyEdits, repairSource, finishSource, changesHtml } from './assist.js';
+import { applyEdits, repairSource, finishSource, changesHtml } from './assist.js';
+import { EditorAssist } from './assist-ui.js';
 import { MODULES } from '../modules/registry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -79,10 +80,11 @@ const isExample = () => state.key && state.key.startsWith('ex:');
 const storeKey = () => (isExample() ? 'examples/' + state.key.slice(3) : state.key ? state.key.slice(3) : null);
 
 // ---------------------------------------------------------------- editor e visualizador
+// autocompletar, documentação, assinatura, definição, renomear, correções e formatador (compilador oficial)
+const assist = new EditorAssist({ toast, world: () => (state.result ? state.result.world : null) });
 const editor = new Editor({
-  textarea: $('code'),
-  highlight: $('highlight'),
-  gutter: $('gutter'),
+  parent: $('editor'),
+  extensions: assist.extensions(),
   onChange: () => {
     markDirty();
     persist();
@@ -94,9 +96,10 @@ const editor = new Editor({
   },
   onSave: () => { persist.cancel(); saveNow(); toast('Salvo neste navegador.'); },
   onRun: () => runCompile(),
+  onFix: (d, f) => applyFix(f),
 });
-// autocompletar, documentação, assinatura, definição, renomear, correções e formatador (compilador oficial)
-const assist = new EditorAssist(editor, { toast, world: () => (state.result ? state.result.world : null) });
+assist.attach(editor);
+$('btn-search').onclick = () => editor.openSearch();
 
 const viewer = new Viewer({
   viewer: $('viewer'),
@@ -241,7 +244,7 @@ async function runCompile({ fit = false } = {}) {
   // diagnósticos
   const errs = result.diagnostics.filter((d) => d.severity === 'error').length;
   const warns = result.diagnostics.filter((d) => d.severity === 'warning').length;
-  editor.setMarks(result.diagnostics);
+  editor.setMarks(result.diagnostics, src);
   renderDiagnostics($('panel-diag'), result.diagnostics);
   const badge = $('diag-badge');
   badge.hidden = !(errs || warns);
@@ -358,14 +361,10 @@ for (const id of ['panel-data', 'panel-diag', 'panel-verify']) {
   });
 }
 
-// correções do compilador listadas nos diagnósticos
-$('panel-diag').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-fix]');
-  if (!b || !state.result) return;
-  const [i, j] = b.dataset.fix.split(':').map(Number);
-  const f = state.result.diagnostics[i] && state.result.diagnostics[i].fixes[j];
-  if (!f) return;
-  if (state.result.src !== editor.value) {
+// correções do compilador: botões na aba Diagnósticos e no diagnóstico sublinhado no código
+/** Aplica uma correção do compilador (posições do código compilado; se o código mudou, recompila). */
+function applyFix(f) {
+  if (!state.result || state.result.src !== editor.value) {
     toast('O código mudou desde a última compilação: correções atualizadas, confira e clique de novo.');
     runCompile();
     return;
@@ -375,6 +374,13 @@ $('panel-diag').addEventListener('click', (e) => {
   } catch (err) {
     toast('Não foi possível aplicar a correção: ' + (err.message || err));
   }
+}
+$('panel-diag').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fix]');
+  if (!b || !state.result) return;
+  const [i, j] = b.dataset.fix.split(':').map(Number);
+  const f = state.result.diagnostics[i] && state.result.diagnostics[i].fixes[j];
+  if (f) applyFix(f);
 });
 
 // ---------------------------------------------------------------- verificação
@@ -714,5 +720,5 @@ async function init() {
   }
 }
 
-window.archland = { Arch, compilePlan, compiler: COMPILER, state };
+window.archland = { Arch, compilePlan, compiler: COMPILER, state, editor };
 init();
