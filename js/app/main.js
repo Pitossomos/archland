@@ -2,6 +2,7 @@
 import { Arch, compilePlan, loadCompilerVersion, COMPILER, importSpecs, buildWorld } from './engine.js';
 import { Editor } from './editor.js';
 import { Viewer } from './viewer.js';
+import { View3D, HINT_PT, glbOf } from './view3d.js';
 import { Workspace, encodeShare, decodeShare } from './storage.js';
 import { renderData, renderDiagnostics, fmt } from './panels.js';
 import {
@@ -24,7 +25,7 @@ const state = {
   compileSeq: 0,
   lastGood: null,     // último resultado sem erros do arquivo aberto (desenho mantido enquanto há erros)
   remoteCache: new Map(),
-  view: pref('archland.view', 'plan'),            // 'plan' | 'iso' | 'axon'
+  view: pref('archland.view', 'plan'),            // 'plan' | '3d' | 'iso' | 'axon'
   overlay: pref('archland.overlay', '') === '1',  // sobreposição de circulação na planta
 };
 function pref(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (e) { return dflt; } }
@@ -108,6 +109,22 @@ const viewer = new Viewer({
   tooltip: $('tooltip'),
   info: $('view-info'),
   onPick: (line) => editor.goTo(line),
+});
+
+// vista 3D interativa (three.js, pacote oficial archlang-3d), carregada só quando escolhida
+$('v3d-hint').textContent = HINT_PT;
+const view3d = new View3D({
+  host: $('viewer3d'),
+  canvas: $('canvas3d'),
+  bar: $('v3d-bar'),
+  msg: $('v3d-msg'),
+  coreVersion: () => COMPILER.version,
+  onNote: (limits, warnings) => {
+    if (state.view !== '3d') return;
+    const note = $('view-note');
+    note.textContent = warnings.length ? `prévia 3D · ${warnings.length} ${warnings.length === 1 ? 'aviso' : 'avisos'}` : 'prévia 3D';
+    note.title = [limits, ...warnings.map((w) => `• ${w.message}`)].join('\n');
+  },
 });
 
 const highlightFromCursor = debounce((line) => viewer.highlightLine(line), 250);
@@ -255,8 +272,12 @@ async function runCompile({ fit = false } = {}) {
   if (result.ok) state.lastGood = result;
   renderLevels();
   if (result.ok || redrawKept) showPage({ keepView: !fit && !redrawKept });
-  else if (!state.lastGood) viewer.show(result.errorSvg || null);
+  else if (!state.lastGood) {
+    if (state.view === '3d') { showPage(); view3d.clear(); view3d.message('A planta tem erros: corrija-os para ver o 3D.'); }
+    viewer.show(result.errorSvg || null);
+  }
   viewer.setStale(!result.ok && !!state.lastGood);
+  view3d.host.classList.toggle('stale', !result.ok && !!state.lastGood);
 
   // barra de estado
   const parts = [];
@@ -277,10 +298,23 @@ async function runCompile({ fit = false } = {}) {
   if (activeTab() === 'verify') verifySoon();
 }
 
-/** Mostra a página (pavimento) atual, ou a vista axonométrica, no visualizador. */
+/** Mostra a página (pavimento) atual, a vista 3D ou a axonométrica, no visualizador. */
 function showPage({ keepView = true } = {}) {
   const r = state.result && state.result.ok ? state.result : state.lastGood;
+  const interactive = state.view === '3d';
+  $('viewer').hidden = interactive;
+  $('zoom-btns').hidden = interactive;
+  $('view-info').hidden = interactive; // escala do desenho 2D
+  view3d.setActive(interactive);
+  if (!interactive) $('view-note').title = '';
   if (!r) return;
+  if (interactive) {
+    // mesma regra da planta: com erro, fica o último 3D válido (esmaecido)
+    view3d.host.classList.toggle('stale', r !== state.result);
+    if (!view3d.model) $('view-note').textContent = 'prévia 3D';
+    view3d.show(r, { replay: !keepView, levelNames: new Map(r.pages.map((p) => [p.level, p.name])) });
+    return;
+  }
   const in3d = state.view !== 'plan';
   if (in3d && r.view) {
     viewer.show(r.view.svg, { keepView }); // desenho ilustrativo: sem posições no código
@@ -553,6 +587,7 @@ async function exportAs(kind) {
   const name = baseName();
   const sfx = levelSuffix(r.pages.length > 1 ? page : null);
   const view = state.view !== 'plan' && r.view ? r.view : null; // SVG/PNG/PDF seguem a vista exibida
+  const shot3d = state.view === '3d' && view3d.handle; // na vista 3D, o PNG é o quadro exibido
   try {
     switch (kind) {
       case 'svg':
@@ -560,6 +595,12 @@ async function exportAs(kind) {
         else download(`${name}${sfx}.svg`, page.svg, 'image/svg+xml');
         break;
       case 'png':
+        if (shot3d) {
+          const blob = await new Promise((ok) => view3d.canvas.toBlob(ok, 'image/png'));
+          if (!blob) throw new ExportError('Não foi possível capturar a vista 3D.');
+          download(`${name}-3d.png`, blob);
+          break;
+        }
         await pngOf(view ? view.svg : page.svg, view ? `${name}-${view.name}.png` : `${name}${sfx}.png`);
         break;
       case 'pdf':
@@ -574,6 +615,14 @@ async function exportAs(kind) {
       case 'txt':
         download(`${name}${sfx}.txt`, asciiOf(page), 'text/plain;charset=utf-8');
         break;
+      case 'glb': {
+        toast('Gerando o modelo 3D…');
+        let bytes;
+        try { bytes = await glbOf(r, COMPILER.version); } catch (e) { throw new ExportError(e.message || String(e)); }
+        download(`${name}.glb`, new Blob([bytes], { type: 'model/gltf-binary' }));
+        toast('Modelo 3D (GLB) gerado.');
+        break;
+      }
       case 'plan-json': {
         const pj = planJsonOf(r, state.page);
         download(`${name}${levelSuffix(pj.level != null ? pj : null)}.plan.json`, JSON.stringify(pj.doc, null, 2) + '\n', 'application/json');

@@ -1,4 +1,4 @@
-# Licenças de vendor/codemirror/codemirror.js
+# Licenças de vendor/codemirror/
 
 Gerado por scripts/vendor-libs.mjs.
 

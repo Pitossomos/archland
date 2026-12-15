@@ -33,6 +33,7 @@
           <button data-export="dxf" title="AutoCAD 2000 (ASCII): abre no AutoCAD, QCAD, LibreCAD, BricsCAD">CAD — DXF</button>
           <button data-export="dxf-all" data-multi hidden>CAD — DXF de todos os pavimentos (.zip)</button>
           <button data-export="txt" title="Planta em texto de largura fixa">Texto (TXT)</button>
+          <button data-export="glb" title="Edifício inteiro em glTF binário, gerado pelo pacote oficial archlang-3d: abre no Blender, three.js e visualizadores glTF">Modelo 3D — GLB</button>
           <hr>
           <div class="menu-head">Dados</div>
           <button data-export="csv">Quadro de áreas (CSV)</button>
@@ -95,6 +96,7 @@
         <div class="view-toolbar">
           <select id="view-mode" class="small" title="Vista do desenho" aria-label="Vista do desenho">
             <option value="plan">Planta</option>
+            <option value="3d">3D interativo</option>
             <option value="iso">Isométrica</option>
             <option value="axon">Axonométrica</option>
           </select>
@@ -103,14 +105,22 @@
           <span class="spacer"></span>
           <span class="hint" id="view-note"></span>
           <span class="hint" id="view-info"></span>
-          <button class="small" id="zoom-out" title="Afastar (−)">−</button>
-          <button class="small" id="zoom-fit" title="Enquadrar (0)">Enquadrar</button>
-          <button class="small" id="zoom-in" title="Aproximar (+)">+</button>
+          <span class="zoom-btns" id="zoom-btns">
+            <button class="small" id="zoom-out" title="Afastar (−)">−</button>
+            <button class="small" id="zoom-fit" title="Enquadrar (0)">Enquadrar</button>
+            <button class="small" id="zoom-in" title="Aproximar (+)">+</button>
+          </span>
         </div>
         <div class="viewer" id="viewer" tabindex="0" aria-label="Desenho: arraste para mover, role para ampliar, clique num elemento para ir ao código">
           <div class="stage" id="stage"></div>
           <div class="empty" id="viewer-empty" hidden>Nada para desenhar ainda.</div>
           <div class="tooltip" id="tooltip" hidden></div>
+        </div>
+        <div class="viewer3d" id="viewer3d" hidden>
+          <canvas id="canvas3d" tabindex="0" role="application" aria-describedby="v3d-hint"></canvas>
+          <div class="v3d-msg" id="v3d-msg" hidden></div>
+          <div class="v3d-bar" id="v3d-bar"></div>
+          <div class="v3d-hint" id="v3d-hint"></div>
         </div>
       </div>
 
