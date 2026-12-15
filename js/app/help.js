@@ -55,6 +55,10 @@ export function renderHelp(el, compiler = {}) {
 <code>Ctrl+Shift+[</code>/<code>]</code> dobra e desdobra o bloco (ou clique em ▾ na margem) · <code>F8</code> vai ao próximo diagnóstico · <code>Ctrl+Shift+M</code> lista os diagnósticos.
 Erros e avisos ficam sublinhados no código e marcados na margem; parar o mouse sobre eles mostra a mensagem e o botão <em>Corrigir</em>, quando houver.
 No desenho: arraste para mover, role para ampliar, duplo clique enquadra, clique num elemento para ir à linha do código.</p>
+<p><strong>3D interativo</strong> (pacote oficial <code>@chanmeng666/archlang-3d</code>, three.js): escolha <em>3D interativo</em> na vista. ▶ toca a animação (a planta sobe do desenho), a barra percorre a linha do tempo ·
+arraste para girar, botão direito ou dois dedos para mover, role para ampliar; com a vista em foco, setas giram e <code>+</code>/<code>−</code> ampliam ·
+Iso, Topo, Norte, Leste, Sul e Oeste são câmeras prontas; <em>Reiniciar</em> volta à câmera da animação · em plantas com pavimentos, escolha um ou todos.
+Ao editar o código, a câmera escolhida é mantida. <em>Exportar → Modelo 3D — GLB</em> baixa o edifício inteiro em glTF binário.</p>
 <p><strong>Assistência de edição</strong> (serviços de linguagem do compilador oficial): <code>Ctrl+Espaço</code> sugere (também aparece ao digitar; <code>Enter</code>/<code>Tab</code> aceita; ao lado, a documentação do item) ·
 parar o mouse sobre uma palavra-chave ou variável mostra a documentação · ao abrir parênteses de função ou componente aparece a assinatura ·
 <code>F12</code> ou <code>Ctrl+clique</code> vai à definição (também de <code>id=</code>) · <code>F2</code> renomeia variável, parâmetro ou componente ·

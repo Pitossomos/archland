@@ -33,6 +33,10 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
     verificado item a item;
   - impacto de alterações contra uma versão de referência, o exemplo original ou outro arquivo: o que mudou,
     por quê, avisos que surgiram ou sumiram e variação de áreas e de percursos.
+- **3D interativo** (three.js) pelo pacote oficial `@chanmeng666/archlang-3d`: a animação do playground
+  (a planta sobe do desenho do compilador), câmera livre (girar, mover, ampliar), câmeras Iso, Topo,
+  Norte, Leste, Sul e Oeste, linha do tempo, um pavimento ou todos, e avisos do 3D em português.
+  Carregado só quando usado.
 - Vistas **isométrica** e **axonométrica** (pavimentos empilhados) e sobreposição de **circulação**
   (caminhos da entrada a cada cômodo, gargalos e rotas).
 - Arquivos salvos no próprio navegador; abrir e baixar `.arch`; link de compartilhamento com o código
@@ -44,7 +48,8 @@ Todas geradas pelo compilador oficial, no navegador:
 
 | Formato | Conteúdo |
 |---|---|
-| SVG, PNG | desenho do pavimento (ou da vista 3D) exibido |
+| SVG, PNG | desenho do pavimento (ou da vista isométrica/axonométrica) exibido; na vista 3D interativa, o PNG é o quadro na tela |
+| GLB | edifício inteiro em glTF binário (`writeGlb` do archlang-3d, os mesmos bytes do `archlang3d build`): Blender, three.js, visualizadores glTF |
 | PDF | impressão na folha e escala declaradas (`paper`/`scale`), sem margens: escolha “Salvar como PDF” |
 | DXF | AutoCAD 2000 (ASCII), com camadas e blocos para portas, janelas, louças e cotas; um pavimento ou todos (.zip) |
 | TXT | planta em texto de largura fixa |
@@ -78,7 +83,7 @@ os testes conferem). Para atualizar:
 
 ```bash
 npm install -D -E @chanmeng666/archlang@<versão>
-npm run vendor                   # regenera vendor/archlang/ e vendor/codemirror/
+npm run vendor                   # regenera vendor/archlang/, vendor/codemirror/ e vendor/archlang3d/
 npm test
 ```
 
@@ -86,6 +91,11 @@ O editor (CodeMirror 6, MIT) fica em `vendor/codemirror/`: um módulo ES empacot
 de `scripts/entries/codemirror.mjs`, com as licenças de cada pacote em `LICENSES.md` e as versões em
 `VERSION.json` (conferidas pelos testes e pelo CI). Para atualizar, troque as versões em `package.json`
 (`npm install -D -E @codemirror/<pacote>@<versão>`) e rode `npm run vendor`.
+
+O 3D (`@chanmeng666/archlang-3d`, MIT, com three.js e earcut) fica em `vendor/archlang3d/`: `view.js`
+(vista) e `glb.js` (exportação), com o código comum num *chunk*. O compilador não entra nesse pacote: o
+import é trocado por `../archlang/index.js`, a mesma instância que o site usa. Os avisos de terceiros que o
+pacote traz (glTF-Transform) vão para `LICENSES.md`.
 
 `js/app/engine.js` é a ponte com a API oficial: lê os `import` recursivamente e monta o *World*
 (`makeVirtualWorld`), compila com `annotate` (posições `data-span` para o clique-para-código), roda o
@@ -123,6 +133,7 @@ js/app/assist.js             assistência de edição (funções puras); assist-
 js/app/                      visualizador, painéis, verificação, armazenamento local, referência
 vendor/archlang/             compilador oficial (gerado por scripts/vendor-archlang.mjs)
 vendor/codemirror/           editor CodeMirror 6 empacotado (gerado por scripts/vendor-libs.mjs)
+vendor/archlang3d/           3D oficial (archlang-3d + three.js), idem; js/app/view3d.js: vista e GLB
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
@@ -154,8 +165,11 @@ parâmetros urbanísticos, geração automática de plantas e projetos complemen
   (`uses`); alguns, como suíte, só reconhecem rótulos em inglês.
 - PDF: o `toPdf` oficial depende de bibliotecas do Node (pdfkit e fontes), então o site imprime o SVG
   na folha declarada; o navegador arredonda o tamanho da página ao pixel (menos de 0,1% em A3).
-- Vistas 3D: ilustrativas (o compilador oficial as marca como descontinuadas na 2.0); só paredes
-  explícitas (`wall`) são extrudadas, não as de `walls from rooms`. Plan JSON recusa plantas que importam
+- 3D interativo: prévia do pacote oficial (paredes, aberturas, pisos, escadas, mobiliário, superfícies
+  externas e cercas em cores simples); ainda sem telhados inclinados nem guarda-corpos; não é corte,
+  fachada nem BIM. Precisa de WebGL. Vistas isométrica e axonométrica: ilustrativas (o compilador oficial
+  as marca como descontinuadas na 2.0); só paredes explícitas (`wall`) são extrudadas, não as de
+  `walls from rooms`. Plan JSON recusa plantas que importam
   componentes com paredes derivadas (`E_JSON_DERIVED_IN_INSTANCE`), e o motivo aparece na tela.
 - O compilador está em inglês: mensagens de erro e textos fixos da folha saem em inglês, exceto os que o
   arquivo traduz com `sheet text`.

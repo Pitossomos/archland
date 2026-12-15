@@ -16,8 +16,23 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Pacotes empacotados (as versões e licenças saem dos pacotes que de fato entram no arquivo). */
 const BUNDLES = [
-  { name: 'codemirror', entry: 'scripts/entries/codemirror.mjs', file: 'codemirror.js' },
+  { name: 'codemirror', entries: { codemirror: 'scripts/entries/codemirror.mjs' } },
+  {
+    // vista 3D e GLB: dois pontos de entrada com o código comum em chunks (carregados sob demanda);
+    // o compilador não entra no pacote: vem de vendor/archlang/, a mesma instância do site
+    name: 'archlang3d',
+    entries: { view: 'scripts/entries/archlang3d-view.mjs', glb: 'scripts/entries/archlang3d-glb.mjs' },
+    core: '../archlang/index.js',
+  },
 ];
+
+/** Troca o import do compilador pelo módulo já incluído no site (vendor/archlang/). */
+const corePlugin = (target) => ({
+  name: 'archlang-core',
+  setup(build) {
+    build.onResolve({ filter: /^@chanmeng666\/archlang$/ }, () => ({ path: target, external: true }));
+  },
+});
 
 /** Nome do pacote de um caminho dentro de node_modules ("node_modules/@a/b/dist/x.js" → "@a/b"). */
 function packageOf(path) {
@@ -32,38 +47,51 @@ async function pkgInfo(name) {
   for (const f of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'LICENCE']) {
     if (existsSync(join(dir, f))) { license = await readFile(join(dir, f), 'utf8'); break; }
   }
-  return { name, version: pkg.version, license: pkg.license, text: license.trim() };
+  // avisos de terceiros que o pacote já traz embutidos (ex.: glTF-Transform no archlang-3d)
+  let notices = '';
+  for (const f of ['THIRD_PARTY_NOTICES', 'THIRD-PARTY-NOTICES.md', 'THIRD_PARTY_NOTICES.md']) {
+    if (existsSync(join(dir, f))) { notices = (await readFile(join(dir, f), 'utf8')).trim(); break; }
+  }
+  return { name, version: pkg.version, license: pkg.license, text: license.trim(), notices };
 }
 
 for (const b of BUNDLES) {
   const out = join(root, 'vendor', b.name);
   const res = await build({
-    entryPoints: [join(root, b.entry)],
+    entryPoints: Object.fromEntries(Object.entries(b.entries).map(([k, v]) => [k, join(root, v)])),
     bundle: true,
+    splitting: Object.keys(b.entries).length > 1,
     format: 'esm',
     minify: true,
     target: 'es2022',
     legalComments: 'none',
     write: false,
     metafile: true,
+    outdir: out,
+    chunkNames: 'chunk-[hash]',
     absWorkingDir: root,
     logLevel: 'warning',
+    plugins: b.core ? [corePlugin(b.core)] : [],
   });
   const used = [...new Set(Object.keys(res.metafile.inputs).map(packageOf).filter(Boolean))].sort();
   const infos = [];
   for (const p of used) infos.push(await pkgInfo(p));
   const licenses = [...new Set(infos.map((i) => i.license || '?'))].join(', ');
   const banner = `/*! ${infos.map((i) => `${i.name} ${i.version}`).join(', ')} | ${licenses} | licenças em vendor/${b.name}/LICENSES.md */\n`;
-  const code = banner + res.outputFiles[0].text;
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
-  await writeFile(join(out, b.file), code);
-  const texts = infos.map((i) => `## ${i.name} ${i.version} (${i.license})\n\n${i.text || '(sem arquivo de licença no pacote)'}\n`).join('\n');
-  await writeFile(join(out, 'LICENSES.md'), `# Licenças de vendor/${b.name}/${b.file}\n\nGerado por scripts/vendor-libs.mjs.\n\n${texts}`);
-  const manifest = {
-    packages: Object.fromEntries(infos.map((i) => [i.name, i.version])),
-    files: { [b.file]: createHash('sha256').update(code).digest('hex') },
-  };
+  const files = {};
+  let total = 0;
+  for (const f of res.outputFiles.sort((x, y) => x.path.localeCompare(y.path))) {
+    const name = f.path.slice(out.length + 1);
+    const code = banner + f.text;
+    await writeFile(join(out, name), code);
+    files[name] = createHash('sha256').update(code).digest('hex');
+    total += code.length;
+  }
+  const texts = infos.map((i) => `## ${i.name} ${i.version} (${i.license})\n\n${i.text || '(sem arquivo de licença no pacote)'}\n${i.notices ? `\n### Avisos de terceiros incluídos no pacote\n\n${i.notices}\n` : ''}`).join('\n');
+  await writeFile(join(out, 'LICENSES.md'), `# Licenças de vendor/${b.name}/\n\nGerado por scripts/vendor-libs.mjs.\n\n${texts}`);
+  const manifest = { packages: Object.fromEntries(infos.map((i) => [i.name, i.version])), files };
   await writeFile(join(out, 'VERSION.json'), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`vendor/${b.name}/${b.file}: ${(code.length / 1024).toFixed(0)} KiB (${infos.length} pacotes)`);
+  console.log(`vendor/${b.name}/: ${Object.keys(files).length} arquivo(s), ${(total / 1024).toFixed(0)} KiB (${infos.length} pacotes)`);
 }

@@ -17,6 +17,7 @@ import { wordAt, wordTail, contextAt, signatureHtml, completionsAt, mdToHtml, ho
 import { lintOf, tasteOf, suggestionsOf, insertionLine, checkBrief, impactOf, BRIEF_TEMPLATE, lintHtml, tasteHtml, suggestionsHtml, briefHtml, impactHtml, conceptList } from '../js/app/verify.js';
 import { archStreamParser, foldRangeAt, matchBrace, wordClass } from '../js/app/arch-mode.js';
 import { StringStream } from '../vendor/codemirror/codemirror.js';
+import { load3d, build3d, glbOf, refusalPt, warningPt, svgForView, PRESETS_PT } from '../js/app/view3d.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -43,7 +44,7 @@ for (const [file, sha] of Object.entries(manifest.files)) {
 ok(fs.existsSync(path.join(vendorDir, 'LICENSE')) && fs.existsSync(path.join(vendorDir, 'THIRD-PARTY-NOTICES.md')), 'licenças do compilador ausentes');
 console.log(`compilador oficial ${manifest.name} ${manifest.version} (${Object.keys(manifest.files).length} módulos)`);
 // bibliotecas empacotadas (scripts/vendor-libs.mjs): versões do package.json e arquivos intactos
-for (const lib of ['codemirror']) {
+for (const lib of ['codemirror', 'archlang3d']) {
   const dir = path.join(root, 'vendor', lib);
   const man = JSON.parse(fs.readFileSync(path.join(dir, 'VERSION.json'), 'utf8'));
   for (const [name, version] of Object.entries(man.packages)) {
@@ -510,6 +511,43 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const nested = 'plan "x" {\n  notes "{str("}")}"\n}\n';
   const fn = foldRangeAt(nested, 0, nested.indexOf('\n'));
   ok(fn && fn.to === nested.lastIndexOf('}'), 'dobra: ignora "}" em texto dentro de interpolação');
+}
+
+// ---------------------------------------------------------------- vista 3D e GLB (archlang-3d oficial)
+{
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'vendor/archlang3d/VERSION.json'), 'utf8'));
+  ok(!Object.keys(man.packages).includes('@chanmeng666/archlang'), 'vendor/archlang3d: o compilador não é duplicado no pacote 3D');
+  const core = Object.keys(man.files).some((f) => fs.readFileSync(path.join(root, 'vendor/archlang3d', f), 'utf8').includes('"../archlang/index.js"'));
+  ok(core, 'vendor/archlang3d: usa o compilador de vendor/archlang/ (mesma instância do site)');
+  const lib = await load3d();
+  ok(PRESETS_PT.map((p) => p[0]).join() === lib.PRESET_NAMES.join(), `câmeras pré-definidas conferem com o pacote: ${lib.PRESET_NAMES.join()}`);
+  for (const f of index.examples.map((e) => e.file)) {
+    const r = await build(read(f));
+    if (!r.ok) continue;
+    const m = await build3d(r, lib, '');
+    ok(m.ok, `3D de ${f}: ${m.message || ''}`);
+    if (!m.ok) continue;
+    ok(m.levels.length >= 1 && m.mesh.nodes.length > 0, `3D de ${f}: malha com pavimentos e nós`);
+    const multi = r.pages.length > 1;
+    if (multi) ok(m.levels.length === r.pages.length, `3D de ${f}: um pavimento 3D por página (${m.levels.length}/${r.pages.length})`);
+    for (const w of m.warnings) ok(w.message && !/^(Wall|Rooms) /.test(w.message), `aviso 3D traduzido (${w.code}): ${w.message}`);
+  }
+  const sob = await build(read('06-circulacao-vertical.arch'));
+  const m6 = await build3d(sob, lib, '');
+  ok(svgForView(sob.pages, m6.levels, 'all') === sob.pages[0].svg, 'desenho sob a animação: página 1 no edifício inteiro');
+  ok(svgForView(sob.pages, m6.levels, 2) === sob.pages.find((p) => p.level === m6.levels[1]).svg, 'desenho sob a animação: página do pavimento escolhido');
+  const glb = await glbOf(sob, '');
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  ok(dv.getUint32(0, true) === 0x46546c67 && dv.getUint32(4, true) === 2 && dv.getUint32(8, true) === glb.byteLength, 'GLB: cabeçalho glTF 2.0 e comprimento');
+  const glb2 = await glbOf(sob, '');
+  ok(Buffer.compare(Buffer.from(glb), Buffer.from(glb2)) === 0, 'GLB determinístico');
+  const noWalls = await build('plan "x" {\n  units mm\n  room id=a at (0,0) size 3000x3000\n}\n');
+  const nw = await build3d(noWalls, lib, '');
+  ok(!nw.ok && /paredes/.test(nw.message), `planta sem paredes: recusa em português (${nw.message})`);
+  ok(/não resolve \(E1, E2\)/.test(refusalPt({ code: 'E3D_PLAN_ERRORS', diagnostics: [{ code: 'E1' }, { code: 'E2' }, { code: 'E1' }] })), 'recusa por erros lista os códigos');
+  ok(/recorte/.test(warningPt({ code: 'W3D_MIXED_HEIGHT_JOINT', owner: { id: 'a', height: 1000 }, notched: { id: 'b', height: 2800 }, lostMm2: 5 })), 'aviso de junta de alturas diferentes');
+  ok(/0,5 mm/.test(warningPt({ code: 'W3D_FLOOR_OVERLAP', rooms: ['a', 'b'], areaMm2: 9 })), 'aviso de pisos sobrepostos');
+  ok(warningPt({ code: 'W3D_NOVO', message: 'texto' }) === 'texto', 'aviso desconhecido: texto original');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

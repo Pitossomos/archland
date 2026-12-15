@@ -1,0 +1,12 @@
+{
+  "packages": {
+    "@chanmeng666/archlang-3d": "0.12.0",
+    "earcut": "3.2.4",
+    "three": "0.187.0"
+  },
+  "files": {
+    "chunk-SMWE4JV2.js": "f199360df9b070f5d85b7028440aba16a107c89f4833905c8f64537a4139b10a",
+    "glb.js": "137484df7692dd2e3db551f84d025de246bda9f19030d6359cd47f5a3c39518b",
+    "view.js": "60888a61f57dafbf8b9bd4a453b287c57a86782fdddbc48c2b02352f0006048b"
+  }
+}

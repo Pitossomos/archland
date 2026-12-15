@@ -146,6 +146,25 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .stage svg [data-line] { cursor: pointer; }
 .stage svg [data-line]:hover { filter: drop-shadow(0 0 2px rgba(47, 111, 176, 0.9)); }
 .stage.stale svg { opacity: 0.55; }
+.zoom-btns { display: inline-flex; gap: 4px; }
+.zoom-btns[hidden] { display: none; }
+/* vista 3D (three.js, pacote oficial archlang-3d) */
+.viewer3d { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #f8f7f4; }
+.viewer3d[hidden] { display: none; }
+.viewer3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.viewer3d canvas:active { cursor: grabbing; }
+.viewer3d canvas:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+.viewer3d.stale canvas { opacity: 0.55; }
+.v3d-bar { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; pointer-events: none; }
+.v3d-bar > * { pointer-events: auto; }
+.v3d-bar button { background: rgba(255, 255, 255, 0.92); }
+.v3d-bar button[aria-pressed="true"] { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
+.v3d-bar input[type=range] { width: 140px; }
+.v3d-bar select[hidden] { display: none; }
+.v3d-sep { width: 6px; }
+.v3d-hint { position: absolute; left: 8px; bottom: 6px; right: 8px; font-size: 11px; color: #555; pointer-events: none; text-shadow: 0 0 3px #fff; }
+.v3d-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #444; background: #f8f7f4; }
+.v3d-msg[hidden] { display: none; }
 .stage.stale svg [data-line] { cursor: default; }
 .stage.stale svg [data-line]:hover { filter: none; }
 .stage svg .hl { filter: drop-shadow(0 0 3px rgba(220, 38, 38, 0.95)); }
