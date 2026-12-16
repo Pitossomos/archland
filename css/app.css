@@ -496,3 +496,14 @@ details.explain pre { white-space: pre-wrap; font: 12px/1.4 var(--mono); backgro
 .el-k { font-weight: 700; }
 .el-k.luz, .el-k.int { color: #b26a00; }
 .el-k.tug { color: #2f6fb0; }
+
+/* projetos complementares */
+.co-k { font-weight: 700; }
+.co-k.af { color: #1d6fb8; }
+.co-k.aq { color: #c0392b; }
+.co-k.esg { color: #7a4b1e; }
+.co-k.pil { color: #333; }
+.co-k.tr { color: #c0392b; }
+.co-det { margin: 6px 0; }
+.co-det summary { cursor: pointer; }
+.comp .orc-ref input[inputmode] { width: 5em; }

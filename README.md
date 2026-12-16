@@ -129,6 +129,24 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
   tomadas pelo perímetro fora dos vãos e dos cantos, no lavatório e na bancada), exportável em SVG, e
   **quadro de previsão de cargas** em CSV/XLSX.
 
+### Projetos complementares — hidrossanitário e pilares (aba Módulos)
+
+- **Hidrossanitário**, a partir dos aparelhos desenhados (`wc`, `basin`, `shower`, `bathtub`, `bidet`,
+  `kitchen_sink`, `laundry_sink`, `washer`): ponto de água fria por aparelho (e de água quente, por
+  opção, em chuveiro, lavatório, pia, banheira e bidê) na parede mais próxima; esgoto com as UHC e o DN
+  mínimo do ramal de descarga de cada aparelho (ABNT NBR 8160:1999, Tabela 3) e o DN mínimo do ramal de
+  esgoto do ambiente pela soma das UHC (Tabela 5). Aparelhos fora da Tabela 3 (`dishwasher`, `urinal`)
+  ficam como "estimar UHC" (Tabela 4). Avisa ambiente molhado sem aparelhos e área molhada de pavimento
+  superior sem área molhada abaixo.
+- **Pré-lançamento de pilares**: um pilar em cada canto, encontro (L, T, X) e extremidade livre de
+  parede (paredes a demolir e muros `garden` ficam de fora) e intermediários quando o trecho passa do vão
+  máximo informado (critério do projetista, não é limite normativo), afastados das portas e janelas.
+  A seção informada é conferida pela ABNT NBR 6118:2014, 13.2.3: menor dimensão ≥ 19 cm (de 14 a 19 cm,
+  esforços × γn = 1,95 − 0,05·b, Tabela 13.1) e área ≥ 360 cm². Com vários pavimentos, marca o pilar
+  sem pilar abaixo (transição).
+- **Camadas** hidrossanitária e de pilares sobre o desenho oficial (SVG) e quadros em CSV/XLSX
+  (coordenadas dos pilares em metros, no sistema da planta).
+
 ### Endereços
 
 | Parâmetro | Efeito |
@@ -244,6 +262,9 @@ js/modules/xlsx.js           leitura (XLSX, ZIP, CSV) e gravação de XLSX, sem 
 js/modules/quantitativos.js  interface do módulo (aba Módulos)
 js/modules/urbanismo.js      índices urbanísticos e verificação (funções puras); urbanismo-ui.js: interface
 js/modules/eletrico.js       previsão elétrica pela NBR 5410 (funções puras); eletrico-ui.js: interface
+js/modules/hidro.js          pontos hidrossanitários e ramais pela NBR 8160 (funções puras)
+js/modules/pilares.js        pré-lançamento de pilares e seção pela NBR 6118 (funções puras)
+js/modules/complementares-ui.js  interface dos complementares; camada.js: camadas sobre o desenho
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
@@ -255,8 +276,7 @@ em `result.levels`.
 
 ## Próximos passos
 
-Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: hidrossanitário e pré-lançamento
-estrutural, e geração automática de plantas.
+Módulo planejado em `js/modules/registry.js`, lendo o modelo acima: geração automática de plantas.
 
 ## Limitações
 
@@ -275,6 +295,10 @@ estrutural, e geração automática de plantas.
 - Elétrico: só os mínimos de 9.5.2 e a divisão de 9.5.3 para habitações; não dimensiona condutores,
   proteções, quadro nem queda de tensão, nem verifica os volumes do banheiro (9.1). As posições dos
   pontos são sugestão para o projeto.
+- Hidrossanitário: não dimensiona vazões nem diâmetros de água fria e quente (NBR 5626), tubos de queda,
+  subcoletores, caixas nem ventilação; os pontos dependem dos aparelhos desenhados.
+- Pilares: pré-lançamento geométrico, sem cargas, vigas, lajes nem cálculo; a posição segue os eixos das
+  paredes e não considera vãos livres de lajes.
 - Renomear: o compilador renomeia variáveis, parâmetros e componentes, mas não ids de cômodos, e deixa
   de fora usos em `place` de componente e em textos interpolados (`"{…}"`); nesses casos o site recusa a
   troca, que quebraria a planta. `repair` vale só para arquivos sem `import`.
