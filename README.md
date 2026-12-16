@@ -56,9 +56,36 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 - **Galeria** de exemplos e arquivos com miniaturas da planta (compiladas num worker próprio) e filtro.
 - **Histórico de versões** por arquivo, no navegador: versões automáticas (ao abrir, a cada 5 min de edição
   e antes de ações que trocam o código) e com rótulo, com miniatura, diferença por linhas, restaurar
-  (desfazível) e excluir; até 40 versões por arquivo e ~2 milhões de caracteres no total.
+  (desfazível) e excluir; até 40 versões por arquivo e ~1 milhão de caracteres no total.
 - **Incorporar**: *Compartilhar → Incorporar em outra página* gera um `<iframe>` com `?embed`, que mostra só
   o desenho (vista e tema escolhidos) e não grava nada no navegador de quem vê.
+
+### Quantitativos e orçamento (aba Módulos)
+
+- **Memória de cálculo** a partir do modelo oficial, por pavimento, com a conta de cada parcela:
+  - paredes por categoria, espessura e material (cena oficial): comprimento pelo eixo × altura − vãos;
+    em reforma (`status new`/`demolish`), só as paredes novas entram como alvenaria e as demolidas viram
+    demolição (as faces dos cômodos ao longo delas saem dos revestimentos);
+  - chapisco, emboço (paredes com cerâmica), massa única (paredes pintadas) e faces externas;
+    revestimento cerâmico em banhos, cozinhas e serviço (altura configurável; cômodos de uso misto contam
+    como secos); contrapiso, pisos, rodapé, soleiras, teto e pintura;
+  - portas e janelas por tipo e dimensão (un e m²) e peitoris.
+  Os vãos da cena são casados com portas, janelas e vãos do `describe` pela largura e pela posição.
+  Quando a planta não declara pé-direito (`height`) ou alturas de vãos (`head`, `sill`), o módulo pede o
+  valor e deixa a linha pendente: não usa padrões.
+- **Tabela de referência** carregada pelo usuário: XLSX, CSV (`;` ou `,`, UTF-8 ou Windows-1252) ou o ZIP
+  baixado da CAIXA, com detecção do cabeçalho e das colunas e escolha manual (inclusive a coluna da UF).
+  Tabelas de preços dão a busca e os custos; o analítico (composição → itens com coeficiente) dá as CPUs.
+  Nenhum código ou preço vem embutido no site; a tabela fica no navegador (IndexedDB).
+- **Vínculo** de cada serviço a uma composição por busca (código ou palavras), com conferência de unidade
+  (a quantidade segue a unidade da composição: un ou m², m² ou m³), ou informado à mão (cotação). Os
+  vínculos valem para todas as plantas e podem ser exportados e importados em JSON; *Atualizar preços*
+  refaz custos e CPUs pela tabela carregada.
+- **BDI** informado pelo usuário; preço com BDI e total arredondados a 2 casas.
+- **Exportação**: memória de cálculo (CSV) e orçamento XLSX com as abas **Sintético** (Item, Código,
+  Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total; etapas sem código e sem unidade),
+  **CPUs** (um bloco por composição, auxiliares incluídas, com a linha “Valor do BDI =>”) e **Memória**.
+  Fórmulas com o valor já calculado, para leitores que não recalculam.
 
 ### Endereços
 
@@ -168,6 +195,11 @@ vendor/fonts/                Inter e JetBrains Mono (subconjuntos latinos), idem
 js/app/compile-worker.js     Web Worker de compilação; compile-client.js: fila e retorno ao thread principal
 vendor/archlang3d/           3D oficial (archlang-3d + three.js), idem; js/app/view3d.js: vista e GLB
 js/modules/registry.js       registro dos módulos de análise (quantitativos, urbanismo, …)
+js/modules/takeoff.js        quantitativos e memória de cálculo (funções puras)
+js/modules/referencias.js    tabelas de referência: colunas, preços, analítico, busca
+js/modules/orcamento.js      orçamento com BDI e abas Sintético, CPUs e Memória
+js/modules/xlsx.js           leitura (XLSX, ZIP, CSV) e gravação de XLSX, sem dependências
+js/modules/quantitativos.js  interface do módulo (aba Módulos)
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
@@ -179,13 +211,15 @@ em `result.levels`.
 
 ## Próximos passos
 
-Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: quantitativos com vínculo SINAPI,
-parâmetros urbanísticos, geração automática de plantas e projetos complementares.
+Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: parâmetros urbanísticos, projetos
+complementares e geração automática de plantas.
 
 ## Limitações
 
 - Áreas e quantitativos vêm da geometria declarada; confira-os contra o projeto e a legislação antes de
-  usar em documento oficial.
+  usar em documento oficial. Os critérios de medição (descontos de vãos, alturas de revestimento) são
+  parâmetros: ajuste-os ao caderno técnico de cada composição escolhida. Não há fundações, estrutura,
+  cobertura nem instalações no levantamento.
 - Verificação: o compilador não tem perfil de norma brasileira (NBR, código de obras, plano diretor); os
   perfis estrangeiros são consultivos e servem só de referência. A checagem de parâmetros urbanísticos
   locais fica para um módulo próprio.

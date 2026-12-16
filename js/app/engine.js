@@ -251,6 +251,7 @@ export function compileCore(src, files, parents, { view = 'plan', overlays = [],
     svg: p.svg,
     displaySvg: (overlaid && overlaid[i]) || p.svg,
     scene: p.scene,
+    walls: wallsOf(p.scene),
   }));
 
   // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
@@ -281,6 +282,40 @@ export function compileCore(src, files, parents, { view = 'plan', overlays = [],
     scenes: true, // false quando as cenas ficaram no worker (não são clonáveis: ver ensureScenes)
     coreMs: (globalThis.performance || Date).now() - t0,
   };
+}
+
+/** Comprimento pelo eixo de uma parede da cena oficial (trechos retos e arcos), em mm. */
+export function wallLength(w) {
+  const P = w.points || [];
+  const n = w.closed ? P.length : P.length - 1;
+  let L = 0;
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % P.length];
+    const arc = w.arcs && w.arcs[i];
+    L += arc ? Math.abs(arc.sweep) * arc.r : Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return L;
+}
+
+/**
+ * Paredes da cena oficial em dados simples (clonáveis, atravessam o worker): categoria, espessura,
+ * material, status, comprimento e vãos (posição e largura), na ordem da cena (a mesma de
+ * `describe.heights.walls`).
+ */
+export function wallsOf(scene) {
+  if (!scene || !Array.isArray(scene.walls)) return [];
+  return scene.walls.map((w) => ({
+    category: w.category || '',
+    thickness: w.thickness ?? null,
+    material: w.material || '',
+    status: w.status || '',
+    derived: !!w._derived,
+    length: wallLength(w),
+    points: (w.points || []).map((q) => ({ x: q.x, y: q.y })),
+    closed: !!w.closed,
+    arcs: (w.arcs || []).map((a, i) => (a ? i : -1)).filter((i) => i >= 0), // trechos em arco (índices)
+    openings: (w.openings || []).map((o) => ({ x: o.at ? o.at.x : null, y: o.at ? o.at.y : null, width: o.width })),
+  }));
 }
 
 /** Acrescenta ao resultado de `compileCore` o World e as funções de posição (não clonáveis). */
