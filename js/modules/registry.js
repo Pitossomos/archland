@@ -23,21 +23,17 @@
 import { quantitativosModule } from './quantitativos.js';
 import { urbanismoModule } from './urbanismo-ui.js';
 import { eletricoModule } from './eletrico-ui.js';
+import { complementaresModule } from './complementares-ui.js';
 
 export const MODULES = [
   quantitativosModule,
   urbanismoModule,
   eletricoModule,
+  complementaresModule,
   {
     id: 'plantas-automaticas',
     title: 'Geração automática de plantas',
     status: 'planejado',
     description: 'Geração de alternativas de planta (código .arch) a partir de um programa de necessidades e do lote, respeitando dimensões mínimas e restrições (keep).',
-  },
-  {
-    id: 'complementares',
-    title: 'Projetos complementares',
-    status: 'planejado',
-    description: 'Camadas hidrossanitária e estrutural derivadas da arquitetura (pontos de água e esgoto por aparelho, prumadas, eixos e pré-lançamento de pilares).',
   },
 ];

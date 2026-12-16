@@ -5,6 +5,7 @@
 // Potências de equipamentos (TUE) não vêm prontas: o usuário informa.
 
 import { polyArea, inPoly } from './urbanismo.js';
+import { overlayLayer, esc } from './camada.js';
 
 export const NORMA = 'ABNT NBR 5410:2004';
 
@@ -48,7 +49,8 @@ export function tugVA(crit, n, k = 3) {
 
 // ---------------------------------------------------------------- perímetro parametrizado
 
-function ring(P) {
+/** Perímetro parametrizado de um polígono (arestas com comprimento acumulado e sentido). */
+export function ring(P) {
   const edges = [];
   let s = 0;
   for (let i = 0; i < P.length; i++) {
@@ -264,8 +266,6 @@ export function electrical(result, opts = {}) {
 
 // ---------------------------------------------------------------- camada sobre o desenho
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
 /** Grupo SVG com os pontos de um pavimento, em mm da planta (mesmo sistema do desenho oficial). */
 export function layerSvg(L, size = 120) {
   const r = size, f = (x) => x.toFixed(0);
@@ -286,24 +286,11 @@ export function layerSvg(L, size = 120) {
  * Desenho oficial do pavimento com a camada elétrica inserida antes do fechamento do SVG; com `crop`,
  * a vista fica nos cômodos (folhas com carimbo e implantação ocupam o desenho todo).
  */
-export function overlaySvg(svg, L, { crop = true } = {}) {
-  if (!svg || !/<\/svg>\s*$/.test(svg)) return svg || '';
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const r of [...L.rooms, ...L.balconies]) for (const p of [r.light && r.light.at, ...r.tug.pts, r.switch].filter(Boolean)) {
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-  }
-  for (const r of L.rooms) for (const p of r.polygon || []) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
-  const vb = /viewBox="([-\d.\s]+)"/.exec(svg);
-  let w = vb ? Number(vb[1].trim().split(/\s+/)[2]) : 10000;
-  let out = svg;
-  if (crop && Number.isFinite(minX)) {
-    const pad = Math.max(800, (maxX - minX) * 0.06);
-    const box = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad].map((v) => v.toFixed(0));
-    w = Number(box[2]);
-    out = out.replace(/<svg\b[^>]*>/, (tag) => tag.replace(/\s(width|height)="[^"]*"/g, '').replace(/viewBox="[^"]*"/, `viewBox="${box.join(' ')}"`));
-  }
-  const size = Math.max(60, Math.min(220, w / 110));
-  return out.replace(/<\/svg>\s*$/, `${layerSvg(L, size)}</svg>`);
+export function overlaySvg(svg, L, opts = {}) {
+  const pts = [];
+  for (const r of [...L.rooms, ...L.balconies]) pts.push(r.light && r.light.at, ...r.tug.pts, r.switch);
+  for (const r of L.rooms) pts.push(...(r.polygon || []));
+  return overlayLayer(svg, pts, (size) => layerSvg(L, size), opts);
 }
 
 /** Quadro de previsão de cargas (linhas para CSV/XLSX). */

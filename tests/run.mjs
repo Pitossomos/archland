@@ -33,6 +33,9 @@ import { MODULES } from '../js/modules/registry.js';
 import { siteMetrics, checkProfile, emptyProfile, lotEdges, segSeg, wallPolys, wallJoints, polyArea, Grid, areaTable, LIMITS } from '../js/modules/urbanismo.js';
 import { electrical, criterio, iluminacaoVA, tugMinimo, tugVA, distribute, interiorPoint, overlaySvg, loadTable, pointAt, paramOf } from '../js/modules/eletrico.js';
 import { cleanFile as cleanElet, loadElet, saveElet, ELET_KEY } from '../js/modules/eletrico-ui.js';
+import { hydraulic, dnRamal, APARELHOS, hidroTable, hidroLayerSvg } from '../js/modules/hidro.js';
+import { pillars, checkSecao, wallLines, wallNodes, pilarTable } from '../js/modules/pilares.js';
+import { cleanFile as cleanComp, loadComp, saveComp, COMP_KEY, complementarySvg } from '../js/modules/complementares-ui.js';
 import { cleanProfile, parseProfiles, profilesJson, loadUrb, saveUrb, siteSvg, URB_KEY } from '../js/modules/urbanismo-ui.js';
 import { wallsOf, wallLength } from '../js/app/engine.js';
 import { spawnSync } from 'node:child_process';
@@ -1167,6 +1170,70 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   mem.set(ELET_KEY, '{');
   ok(Object.keys(loadElet(storage).files).length === 0, 'estado corrompido: recomeça');
   ok(MODULES.some((m) => m.id === 'eletrico' && typeof m.mount === 'function'), 'módulo 3a registrado');
+}
+
+// ---------------------------------------------------------------- módulo 3b: hidrossanitário (NBR 8160) e pilares (NBR 6118)
+{
+  // NBR 8160:1999, Tabela 3 e Tabela 5
+  ok(APARELHOS.wc.uhc === 6 && APARELHOS.wc.dn === 100 && APARELHOS.shower.uhc === 2 && APARELHOS.basin.dn === 40 && APARELHOS.kitchen_sink.dn === 50 && APARELHOS.washer.uhc === 3, 'Tabela 3: UHC e DN de descarga');
+  ok(dnRamal(3) === 40 && dnRamal(4) === 50 && dnRamal(6) === 50 && dnRamal(7) === 75 && dnRamal(20) === 75 && dnRamal(21) === 100 && dnRamal(160) === 100 && dnRamal(161) === null, 'Tabela 5: DN do ramal de esgoto pela soma das UHC');
+  ok(dnRamal(9, 100) === 100 && dnRamal(2, 50) === 50, 'ramal de esgoto nunca menor que o ramal de descarga ligado');
+  const rc = await build(read('casa-terrea.arch'));
+  const hx = hydraulic(rc, { aq: true });
+  const byLabel = Object.fromEntries(hx.levels[0].rooms.map((r) => [r.label, r]));
+  ok(hx.totals.aparelhos === 8 && hx.totals.uhc === 26 && hx.totals.af === 8 && hx.totals.aq === 4, 'casa-terrea: 8 aparelhos, 26 UHC, 4 pontos de água quente');
+  ok(byLabel['Banho suíte'].uhc === 9 && byLabel['Banho suíte'].dn === 100 && byLabel['Serviço'].uhc === 6 && byLabel['Serviço'].dn === 50 && byLabel['Cozinha'].dn === 50, 'UHC e DN por ambiente');
+  let inside = true;
+  for (const r of hx.levels[0].rooms) for (const f of r.fixtures) if (r.polygon && !inPolyT(f.at, r.polygon)) inside = false;
+  ok(inside, 'pontos de água dentro dos ambientes');
+  ok(hydraulic(rc, {}).totals.aq === 0, 'sem água quente quando não prevista');
+  const h2 = hydraulic(await build(read('02-comodos.arch')), {});
+  ok(h2.levels[0].rooms.length === 4 && h2.levels[0].rooms.every((r) => !r.fixtures.length && /sem aparelhos/.test(r.notes[0])), 'ambiente molhado sem aparelhos: aviso');
+  const T = hidroTable(hx);
+  ok(T.some((r) => r[2] === 'bacia sanitária' && r[5] === 6 && r[6] === 100) && T.some((r) => r[0] === 'Total' && r[5] === 26), 'quadro hidrossanitário');
+  ok((hidroLayerSvg(hx.levels[0]).match(/class="hidro-af"/g) || []).length === 8, 'camada com 8 pontos de água fria');
+  // NBR 6118:2014, 13.2.3
+  const st = (b, h) => checkSecao(b, h).map((c) => c.status).join();
+  ok(st(19, 19) === 'ok,ok' && st(14, 30) === 'warn,ok' && st(14, 20) === 'warn,fail' && st(12, 40) === 'fail,ok', '13.2.3: 19 cm, 14 a 19 cm com γn, área ≥ 360 cm²');
+  ok(/1,25/.test(checkSecao(14, 30)[0].text) && /1,05/.test(checkSecao(18, 30)[0].text), 'Tabela 13.1: γn = 1,95 − 0,05·b');
+  // geometria: retângulo 10 × 6 m com parede interna em T, vão de 4 m
+  const W = (pts, t, extra = {}) => ({ thickness: t, points: pts, path: pts, openings: [], ...extra });
+  const rect = [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 6000 }, { x: 0, y: 6000 }, { x: 0, y: 0 }];
+  const lines = wallLines([W(rect, 200, { closed: true }), W([{ x: 5000, y: 0 }, { x: 5000, y: 6000 }], 120), W([{ x: 0, y: 3000 }, { x: 2000, y: 3000 }], 120), W([{ x: 8000, y: 0 }, { x: 8000, y: 1 }], 100, { status: 'demolish' })]);
+  const nodes = wallNodes(lines);
+  ok(lines.length === 3 && nodes.filter((n) => n.kind === 'canto').length === 4 && nodes.filter((n) => n.kind === 'encontro').length === 3 && nodes.filter((n) => n.kind === 'extremidade').length === 1, 'nós: 4 cantos, 3 encontros (T), 1 extremidade livre; parede a demolir fora');
+  const fake = (walls) => ({ ok: true, model: { rooms: [] }, pages: [{ walls }] });
+  const p1 = pillars(fake([W(rect, 200, { closed: true })]), { vao: 4000 });
+  ok(p1.levels[0].pillars.length === 4 + 2 * 2 + 2 * 1 && p1.levels[0].vaoMax <= 4000, 'intermediários pelo vão máximo (10 m → 3 trechos, 6 m → 2)');
+  ok(pillars(fake([W(rect, 200, { closed: true })]), {}).levels[0].pillars.length === 4, 'sem vão máximo: só os nós');
+  const withDoor = W(rect, 200, { closed: true, openings: [{ x: 5000, y: 0, width: 900 }] });
+  const p2 = pillars(fake([withDoor]), { vao: 5000, h: 19 });
+  const top = p2.levels[0].pillars.filter((p) => Math.abs(p.y) < 1 && p.kind === 'intermediário');
+  ok(top.length === 1 && Math.abs(top[0].x - 5000) >= 450 + 95 - 1, 'intermediário afastado do vão da porta');
+  const circ = [];
+  for (let k = 0; k <= 36; k++) circ.push({ x: 2000 * Math.cos((k * Math.PI) / 18), y: 2000 * Math.sin((k * Math.PI) / 18) });
+  ok(pillars(fake([W(circ, 200)]), { vao: 5000 }).levels[0].pillars.length === 3, 'parede circular: pilares pelo vão');
+  ok(pillars(fake([W([{ x: 0, y: 0 }, { x: 9000, y: 0 }], 150, { category: 'garden' })]), { vao: 3000 }).levels[0].pillars.length === 0, 'muro de jardim fora do lançamento');
+  const px = pillars(rc, { vao: 5000, b: 19, h: 19 });
+  ok(px.levels[0].pillars.length === 20 && px.levels[0].pillars.every((p, i) => p.id === `P${i + 1}`), 'casa-terrea: 20 pilares numerados');
+  ok(px.levels[0].notes.some((n) => /maior que a parede/.test(n)), 'aviso de pilar mais largo que a parede');
+  const p6 = pillars(await build(read('06-circulacao-vertical.arch')), { vao: 5000 });
+  ok(p6.levels.length === 3 && p6.avisos.length >= 1 && p6.levels[1].pillars.some((p) => p.transicao), 'pilar sem apoio no pavimento de baixo');
+  const p11 = pillars(await build(read('11-reforma.arch')), { vao: 5000 });
+  ok(!p11.levels[0].pillars.some((p) => Math.abs(p.x - 5000) < 1 && p.y > 1000 && p.y < 3500), 'paredes a demolir (11-reforma) sem pilares');
+  const PT = pilarTable(px);
+  ok(PT.filter((r) => /^P\d+$/.test(r[1])).length === 20 && PT.some((r) => r[0] === '13.2.3'), 'quadro de pilares');
+  const svg = complementarySvg(rc, hx, px, 0);
+  ok(/data-layer="S-COLS"/.test(svg) && /data-layer="P-HIDR"/.test(svg) && !/\swidth="[^"]*"[^>]*viewBox/.test(svg.slice(0, svg.indexOf('>') + 1)), 'desenho com as duas camadas');
+  ok(!/P-HIDR/.test(complementarySvg(rc, hx, px, 0, { hidro: false })), 'camada desligada');
+  // estado
+  ok(cleanComp({ vao: 100, b: 2, aq: 'x', hidro: false }).vao === 5000 && cleanComp({ b: 2 }).b === 19 && cleanComp({ hidro: false }).hidro === false && cleanComp({ vao: null }).vao === null, 'estado limpo na leitura');
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  ok(saveComp(storage, { v: 1, files: { f: { vao: 4000, b: 20, h: 30 } } }) && loadComp(storage).files.f.h === 30, 'estado guardado');
+  mem.set(COMP_KEY, '{');
+  ok(Object.keys(loadComp(storage).files).length === 0, 'estado corrompido: recomeça');
+  ok(MODULES.some((m) => m.id === 'complementares' && typeof m.mount === 'function'), 'módulo 3b registrado');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);
