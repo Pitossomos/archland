@@ -21,15 +21,11 @@
 // acrescente-o à lista MODULES. A aba "Módulos" chama run() ou update() a cada compilação.
 
 import { quantitativosModule } from './quantitativos.js';
+import { urbanismoModule } from './urbanismo-ui.js';
 
 export const MODULES = [
   quantitativosModule,
-  {
-    id: 'urbanismo',
-    title: 'Parâmetros urbanísticos',
-    status: 'planejado',
-    description: 'Verificação de taxa de ocupação, coeficiente de aproveitamento, taxa de permeabilidade, recuos e gabarito a partir do lote (site) e da implantação, com perfis por município (ex.: Plano Diretor de Goiânia) configuráveis.',
-  },
+  urbanismoModule,
   {
     id: 'plantas-automaticas',
     title: 'Geração automática de plantas',

@@ -30,6 +30,8 @@ import { detectLayout, layoutAt, readPrices, readAnalytic, RefBase, snapshot, mi
 import { budget, budgetSheets, usedRefs } from '../js/modules/orcamento.js';
 import { loadState, saveState, pruneRefs, linksJson, mergeLinks, emptyState, STATE_KEY } from '../js/modules/quantitativos.js';
 import { MODULES } from '../js/modules/registry.js';
+import { siteMetrics, checkProfile, emptyProfile, lotEdges, segSeg, wallPolys, wallJoints, polyArea, Grid, areaTable, LIMITS } from '../js/modules/urbanismo.js';
+import { cleanProfile, parseProfiles, profilesJson, loadUrb, saveUrb, siteSvg, URB_KEY } from '../js/modules/urbanismo-ui.js';
 import { wallsOf, wallLength } from '../js/app/engine.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -983,6 +985,120 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(parseNum('12.50') === 12.5 && parseNum('12,50') === 12.5 && parseNum('1.234,56') === 1234.56, 'preço manual: ponto ou vírgula decimal');
   ok(pruneRefs({ links: {}, refs: { a: {} } }).refs.a === undefined, 'pruneRefs');
   ok(MODULES[0].id === 'quantitativos' && typeof MODULES[0].mount === 'function' && MODULES[0].status === 'prévia', 'módulo registrado');
+}
+
+// ---------------------------------------------------------------- módulo 2: parâmetros urbanísticos
+{
+  const r7 = await build(read('07-implantacao.arch'));
+  ok(r7.pages[0].site.lot.length === 4 && r7.pages[0].site.roofs.length === 1 && r7.pages[0].site.outdoor.length === 12, 'lote, cobertura e áreas externas extraídos da cena');
+  ok(structuredClone(r7.pages.map((p) => ({ walls: p.walls, site: p.site }))).length === 1, 'dados do lote atravessam o worker');
+  const P = emptyProfile('t');
+  const x = siteMetrics(r7, { profile: P });
+  const L0 = x.levels[0];
+  // casa 1400..13600 × 4900..14100 (face externa) = 112,24 m²; varanda 3,5 × 1,2 = 4,20 m²
+  ok(x.lot.area === 450 && L0.grossArea === 112.24 && L0.balconyArea === 4.2 && x.projection === 116.44, `projeção ${x.projection} (112,24 + 4,20)`);
+  // permeável: jardim 61,60 + canteiro 17,76 + quintal 67,16 − piscina 21,00 − deck 13,50 + horta 0,80
+  ok(x.permeable === 112.82 && x.free > 80, `permeável ${x.permeable}`);
+  ok(Math.round(x.recuos.frontal.min.d) === 14600 && Math.round(x.recuos.lateral.min.d) === 1400 && Math.round(x.recuos.fundos.min.d) === 4900, 'recuos: frontal (até a varanda), lateral e fundos');
+  ok(Math.round(x.recuos.lateral.roof.d) === 800 && x.height === 3000 && x.pavimentos === 1 && x.frontage === 15 && x.outside === 0, 'beiral, altura, pavimentos e testada');
+  const xs = siteMetrics(r7, { profile: { ...P, varandaNaProjecao: false } });
+  ok(xs.projection === 112.24 && Math.round(xs.recuos.frontal.min.d) === 15900, 'varanda fora da projeção e dos recuos');
+  ok(siteMetrics(r7, { profile: { ...P, beiralNaProjecao: true } }).projection === 141.81, 'beiral na projeção (13,4 × 10,4 + 0,7 × 3,5 de varanda)');
+  ok(siteMetrics(r7, { profile: { ...P, livrePermeavel: true } }).permeable === Math.round((112.82 + x.free) * 100) / 100, 'área livre como permeável');
+  ok(siteMetrics(r7, { profile: { ...P, naoComputaveis: ['bedroom'] } }).computableArea === 78.44, 'usos não computáveis (quarto 24 + suíte 14)');
+  const xe = siteMetrics(r7, { profile: P, streets: ['E'] });
+  ok(xe.lot.edges.filter((e) => e.kind === 'frontal').length === 2 && xe.frontage === 15 && Math.round(xe.recuos.lateral.min.d) === 1400, 'lote de esquina: leste vira frente');
+  ok(siteMetrics(r7, { profile: P, alturaManual: '7.5' }).height === 7500, 'altura informada');
+
+  // verificação contra o perfil
+  const prof = emptyProfile('x');
+  Object.assign(prof.limits.toMax, { v: '25', ref: 'art. X' });
+  prof.limits.caBasico.v = '0.2';
+  prof.limits.caMax.v = '1';
+  prof.limits.recuoLateral.v = '1.5';
+  Object.assign(prof.limits.recuoFundos, { v: '1', div: '2' });
+  const rows = checkProfile(siteMetrics(r7, { profile: prof }), prof);
+  const R = (id) => rows.find((r) => r.id === id);
+  ok(R('toMax').status === 'falha' && R('toMax').ref === 'art. X' && R('caBasico').status === 'aviso' && R('caMax').status === 'ok', 'TO acima do limite, CA acima do básico e abaixo do máximo');
+  ok(R('recuoLateral').status === 'falha' && R('recuoFundos').status === 'ok' && /H ÷ 2/.test(R('recuoFundos').limitText) && R('tpMin').status === 'ni', `recuo com H ÷ n: ${R('recuoFundos').limitText}`);
+  prof.limits.recuoFundos.div = '0.5';
+  ok(checkProfile(siteMetrics(r7, { profile: prof }), prof).find((r) => r.id === 'recuoFundos').status === 'falha', 'H ÷ 0,5 = 6 m > 4,90 m');
+  const T = areaTable(x, rows, prof);
+  ok(T.some((r) => r[0] === 'Térreo' && r[3] === 112.24) && T.some((r) => r[0] === 'Taxa de ocupação máxima' && r[3] === 'não atende'), 'quadro de áreas');
+  const xo = await readXlsx(writeXlsx([{ name: 'Quadro de áreas', rows: T }]));
+  ok((await xo[0].rows()).length === T.length, 'quadro em XLSX');
+  ok(/<svg[^>]+viewBox/.test(siteSvg(x)) && (siteSvg(x).match(/class="urb-dim"/g) || []).length === 3, 'desenho com as três cotas de recuo');
+
+  // vários pavimentos e planta sem lote
+  const r6 = await build(read('06-circulacao-vertical.arch'));
+  const x6 = siteMetrics(r6, { profile: P });
+  ok(x6.lot === null && x6.levels.map((l) => l.grossArea).join() === '88.74,88.74,7.85' && x6.projection === 88.74 && x6.height === 8400 && x6.pavimentos === 3, `06: ${x6.levels.map((l) => l.grossArea)} H ${x6.height}`);
+  const x6b = siteMetrics(r6, { profile: P, levelsOff: { Cobertura: true } });
+  ok(x6b.pavimentos === 2 && x6b.height === 5800 && x6b.computableArea === 177.48, 'pavimento desmarcado sai do CA, da contagem e da altura');
+  const rows6 = checkProfile(x6, prof);
+  ok(rows6.find((r) => r.id === 'toMax').status === 'nd' && rows6.find((r) => r.id === 'pavMax').status === 'ni', 'sem lote: TO sem dados');
+  const r0 = await build(read('00-introducao.arch'));
+  ok(siteMetrics(r0, { profile: P }).projection === 48.14, 'planta em L: 9,7 × 4,2 + 3,7 × 2,0');
+
+  // geometria
+  const sq = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }];
+  const E = lotEdges(sq, ['S']);
+  ok(E.map((e) => e.kind).join() === 'fundos,lateral,frontal,lateral' && lotEdges([...sq].reverse(), ['S']).filter((e) => e.kind === 'frontal').length === 1, 'divisas: frente ao sul, fundos ao norte (qualquer sentido)');
+  ok(segSeg({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 3 }, { x: 5, y: 8 }).d === 3 && segSeg({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: -1 }, { x: 5, y: 1 }).d === 0, 'distância entre segmentos');
+  const G = new Grid({ minX: -200, minY: -200, maxX: 5200, maxY: 5200 }, 10);
+  const m = G.mask();
+  const Lw = { thickness: 200, path: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 5000 }] };
+  for (const Q of wallPolys(Lw)) G.fill(m, Q);
+  ok(Math.abs(G.area(m) - (5.1 * 0.2 + 4.9 * 0.2)) < 1e-9, `parede em L com canto em esquadria: ${G.area(m)}`);
+  const m2 = G.mask();
+  const two = [{ thickness: 200, path: [{ x: 0, y: 0 }, { x: 5000, y: 0 }] }, { thickness: 200, path: [{ x: 5000, y: 5000 }, { x: 5000, y: 0 }] }];
+  for (const Q of [...two.flatMap(wallPolys), ...wallJoints(two)]) G.fill(m2, Q);
+  ok(Math.abs(G.area(m2) - G.area(m)) < 1e-9, 'duas paredes que se encontram no canto: mesma ocupação');
+
+  // perfis guardados e importados
+  ok(cleanProfile({ name: 1, limits: { toMax: { v: 5, ref: 7 } }, permeaveis: ['lawn', 'x'], naoComputaveis: ['garage', 'pool'] }).limits.toMax.v === '5'
+    && cleanProfile({ permeaveis: ['lawn', 'x'] }).permeaveis.join() === 'lawn' && cleanProfile(null) === null && cleanProfile({ limits: 3 }).limits.toMax.ref === '', 'perfil limpo na leitura');
+  ok(parseProfiles(profilesJson([prof, { junk: true }, 3])).length === 2 && parseProfiles(profilesJson([prof]))[0].limits.recuoFundos.div === '0.5', 'perfis exportados e importados');
+  let perr = '';
+  try { parseProfiles('{"profiles":[]}'); } catch (e) { perr = e.message; }
+  ok(/inválido/.test(perr), 'arquivo de perfis inválido');
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  ok(saveUrb(storage, { v: 1, profiles: [prof], files: { 'a.arch': { profile: prof.id, streets: ['E', 'Q'], levelsOff: { T: true, U: 1 }, alturaManual: 7 } } }), 'perfis guardados');
+  const st = loadUrb(storage);
+  ok(st.profiles[0].id === prof.id && st.files['a.arch'].streets.join() === 'E' && Object.keys(st.files['a.arch'].levelsOff).join() === 'T' && st.files['a.arch'].alturaManual === '7', 'estado relido e limpo');
+  mem.set(URB_KEY, '{x');
+  ok(loadUrb(storage).profiles.length === 0, 'estado corrompido: recomeça');
+  ok(LIMITS.every((l) => emptyProfile().limits[l.id].v === ''), 'perfil novo sem valores');
+  // revisão: subsolo, edificação fora do lote, H ÷ n sem altura, ordem das áreas externas
+  const rb = await build(`plan "B" {
+  units mm
+  datum level 0
+  site { street south boundary (0,0) (15000,0) (15000,30000) (0,30000) }
+  level -1 "Subsolo" height 3000 {
+    room id=g at (0,0) size 10000x10000 label "Garagem" uses garage
+    walls from rooms exterior 200 partition 100
+  }
+  level 0 "Térreo" height 3000 {
+    room id=s at (16000,5000) size 4000x4000 label "Sala" uses living
+    walls from rooms exterior 200 partition 100
+    outdoor paving at (0,15000) size 15000x15000
+    outdoor lawn at (2000,17000) size 5000x5000
+  }
+}`);
+  ok(rb.ok, 'planta com subsolo compila');
+  const xb = siteMetrics(rb, { profile: P });
+  ok(xb.levels[0].grossArea === 104.04 && xb.levels[1].grossArea === 17.64, `subsolo medido com as próprias paredes: ${xb.levels.map((l) => l.grossArea)}`);
+  ok(xb.permeable === 25, `canteiro desenhado dentro do piso conta: ${xb.permeable}`);
+  ok(Math.round(xb.recuos.lateral.perLevel[1].d) === -900 && xb.outside > 0, `edificação além da divisa: recuo negativo ${xb.recuos.lateral.perLevel[1].d}`);
+  const pb = emptyProfile('b');
+  pb.limits.recuoLateral.v = '1';
+  const rowsB = checkProfile(xb, pb);
+  ok(rowsB.find((r) => r.id === 'recuoLateral').status === 'falha' && /fora do lote/.test(rowsB.find((r) => r.id === 'recuoLateral').valueText), 'recuo fora do lote não atende');
+  Object.assign(pb.limits.recuoFundos, { v: '1', div: '6' });
+  const r4 = checkProfile(siteMetrics(await build(read('04-mobiliario.arch')), { profile: pb }), pb);
+  ok(r4.find((r) => r.id === 'recuoFundos').status === 'nd' && /informe a altura/.test(r4.find((r) => r.id === 'recuoFundos').limitText), 'H ÷ n sem altura: sem dados');
+  ok(MODULES[1].id === 'urbanismo' && typeof MODULES[1].mount === 'function', 'módulo 2 registrado');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

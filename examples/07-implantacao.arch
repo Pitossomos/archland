@@ -28,7 +28,7 @@ plan "Implantação — casa no lote" {
     }
   }
 
-  # casa (recuo frontal de 5 m, laterais de 1,5 m)
+  # casa: eixos das paredes a 5 m dos fundos e a 1,5 m das laterais (recuos medidos na aba Módulos)
   room id=sala at (1500,9000) size 6000x5000 label "Sala" uses living
   room id=cozinha right-of sala align top size 6000x5000 label "Cozinha" uses kitchen floor tile
   room id=quarto above sala align left size 6000x4000 label "Quarto" uses bedroom

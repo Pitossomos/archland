@@ -252,6 +252,7 @@ export function compileCore(src, files, parents, { view = 'plan', overlays = [],
     displaySvg: (overlaid && overlaid[i]) || p.svg,
     scene: p.scene,
     walls: wallsOf(p.scene),
+    site: siteOf(p.scene),
   }));
 
   // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
@@ -297,6 +298,44 @@ export function wallLength(w) {
   return L;
 }
 
+/** Eixo da parede como polilinha: arcos discretizados a cada ~10°. */
+export function wallPath(w) {
+  const P = w.points || [];
+  if (!P.length) return [];
+  const n = w.closed ? P.length : P.length - 1;
+  const out = [{ x: P[0].x, y: P[0].y }];
+  for (let i = 0; i < n; i++) {
+    const b = P[(i + 1) % P.length];
+    const arc = w.arcs && w.arcs[i];
+    if (arc && arc.center && Number.isFinite(arc.sweep) && Number.isFinite(arc.start)) {
+      const k = Math.max(2, Math.ceil(Math.abs(arc.sweep) / (Math.PI / 18)));
+      for (let j = 1; j < k; j++) {
+        const t = arc.start + (arc.sweep * j) / k;
+        out.push({ x: arc.center.x + arc.r * Math.cos(t), y: arc.center.y + arc.r * Math.sin(t) });
+      }
+    }
+    out.push({ x: b.x, y: b.y });
+  }
+  return out;
+}
+
+/**
+ * Lote e implantação da cena oficial em dados simples: divisa do lote (camada C-PROP), contorno
+ * das coberturas (A-ROOF) e polígonos das áreas externas (outdoor), por id.
+ */
+export function siteOf(scene) {
+  const out = { lot: null, roofs: [], outdoor: [] };
+  if (!scene || !Array.isArray(scene.nodes)) return out;
+  const pts = (n) => (n.prim.pts || []).map((q) => ({ x: q.x, y: q.y }));
+  for (const n of scene.nodes) {
+    if (!n.prim || n.prim.t !== 'polygon') continue;
+    if (n.layerName === 'C-PROP' && !out.lot) out.lot = pts(n);
+    else if (n.layerName === 'A-ROOF' && n.elementId) { if (!out.roofs.some((r) => r.id === n.elementId)) out.roofs.push({ id: n.elementId, pts: pts(n) }); }
+    else if (n.elementKind === 'outdoor' && n.elementPrimary && n.elementId && !out.outdoor.some((o) => o.id === n.elementId)) out.outdoor.push({ id: n.elementId, pts: pts(n) });
+  }
+  return out;
+}
+
 /**
  * Paredes da cena oficial em dados simples (clonáveis, atravessam o worker): categoria, espessura,
  * material, status, comprimento e vãos (posição e largura), na ordem da cena (a mesma de
@@ -314,6 +353,7 @@ export function wallsOf(scene) {
     points: (w.points || []).map((q) => ({ x: q.x, y: q.y })),
     closed: !!w.closed,
     arcs: (w.arcs || []).map((a, i) => (a ? i : -1)).filter((i) => i >= 0), // trechos em arco (índices)
+    path: wallPath(w), // eixo com os arcos discretizados (fechado: repete o primeiro ponto)
     openings: (w.openings || []).map((o) => ({ x: o.at ? o.at.x : null, y: o.at ? o.at.y : null, width: o.width })),
   }));
 }
