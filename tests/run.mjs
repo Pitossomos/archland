@@ -24,6 +24,13 @@ import { VersionHistory, lineDiffStats, AUTO_EVERY_MS, MAX_PER_FILE, MAX_TOTAL_C
 import { whenPt, diffText } from '../js/app/history-ui.js';
 import { parseLaunch, layoutFor, embedUrl, embedSnippet } from '../js/app/launch.js';
 import { filterItems, fold, ThumbService } from '../js/app/gallery.js';
+import { takeoff, storeysOf, isReforma, normUnit, qtyIn, memoryRows, ETAPAS } from '../js/modules/takeoff.js';
+import { unzip, readXlsx, readTables, writeXlsx, parseSheetXml, parseCsvAuto, parseNum, decodeText, colName, colIndex, isZip } from '../js/modules/xlsx.js';
+import { detectLayout, layoutAt, readPrices, readAnalytic, RefBase, snapshot, missingFields, codeOf } from '../js/modules/referencias.js';
+import { budget, budgetSheets, usedRefs } from '../js/modules/orcamento.js';
+import { loadState, saveState, pruneRefs, linksJson, mergeLinks, emptyState, STATE_KEY } from '../js/modules/quantitativos.js';
+import { MODULES } from '../js/modules/registry.js';
+import { wallsOf, wallLength } from '../js/app/engine.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -781,6 +788,201 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const lint = Arch.lintReport(intro.src, { world: intro.world });
   const els = [...intro.pages[0].svg.matchAll(/data-span="(\d+):(\d+)"/g)].map((m) => ({ start: +m[1], line: 0 }));
   ok(lint.diagnostics.length && checkMarks(lint.diagnostics, els).size > 0, 'avisos do lint marcam elementos do desenho');
+}
+
+
+// ---------------------------------------------------------------- módulo 1: quantitativos e orçamento
+{
+  const near = (a, b, tol = 0.006) => a != null && Math.abs(a - b) <= tol;
+  const L = (t, key) => t.lines.find((l) => l.key === key);
+  // paredes da cena oficial (sem as demolidas) somam o mesmo que os quantitativos oficiais por categoria
+  for (const f of fs.readdirSync(exDir).filter((x) => x.endsWith('.arch'))) {
+    const r = await build(read(f));
+    const lv = r.model.levels || [r.model];
+    let ok1 = true;
+    r.pages.forEach((p, i) => {
+      const by = {};
+      for (const w of p.walls) if (w.status !== 'demolish') by[w.category] = (by[w.category] || 0) + w.length;
+      for (const q of lv[i].quantities.walls) if (Math.abs((by[q.category] || 0) - q.length_centreline_mm) > 1) ok1 = false;
+    });
+    ok(ok1, `${f}: paredes da cena somam os comprimentos oficiais por categoria`);
+    const t = takeoff(r, { peDireito: 2800, alturaPorta: 2100, peitoril: 1000, alturaJanela: 1100 });
+    ok(t.lines.length > 10 && t.warnings.length === 0 && t.lines.every((l) => l.qty != null), `${f}: levantamento completo, sem vãos órfãos (${t.warnings.join(' | ')})`);
+  }
+  ok(wallsOf(null).length === 0 && near(wallLength({ points: [{ x: 0, y: 0 }, { x: 3000, y: 4000 }] }), 5000), 'wallsOf/wallLength');
+  ok(near(wallLength({ points: [{ x: 0, y: 0 }, { x: 2000, y: 0 }], arcs: [{ r: 1000, sweep: Math.PI }] }), 1000 * Math.PI, 1e-6), 'comprimento de parede em arco');
+
+  // 00 — conferido à mão: 31 m × 3 m − (0,9×2,1 + 1,5×1,2 + 1,2×1,2 + 1,5×1,2 + 0,6×0,6) = 85,71 m²
+  const intro = await build(read('00-introducao.arch'));
+  const t0 = takeoff(intro);
+  ok(!t0.reforma && t0.missing.length === 0, 'introdução: obra nova, alturas da planta');
+  ok(near(L(t0, 'alv|exterior|200|').qty, 85.71), `alvenaria externa ${L(t0, 'alv|exterior|200|').qty}`);
+  ok(near(L(t0, 'alv|exterior|200|').alt['m³'], 17.14), 'alvenaria externa em m³ (× 0,20 m)');
+  ok(near(L(t0, 'alv|partition|100|').qty, 19.95) && L(t0, 'alv|partition|100|').memo.length === 3, 'alvenaria interna: 3 paredes, vão aberto descontado');
+  ok(near(L(t0, 'chap-int').qty, 117.81), `chapisco interno ${L(t0, 'chap-int').qty}`);
+  ok(near(L(t0, 'chap-ext').qty, 88.11) && near(L(t0, 'pint-ext').qty, 88.11), 'faces externas: 31,8 m × 3 m − 7,29 m²');
+  ok(near(L(t0, 'contrapiso').qty, intro.model.quantities.floor_area_net_m2), 'contrapiso = área útil oficial');
+  ok(near(L(t0, 'cer-parede').qty, 29.07) && L(t0, 'cer-parede').memo.length === 1, 'cerâmica só no banho (estar+cozinha é uso misto)');
+  ok(t0.info.some((b) => /uso misto/.test(b.titulo)), 'uso misto registrado');
+  ok(near(L(t0, 'massa-int').qty + L(t0, 'cer-parede').qty, L(t0, 'chap-int').qty), 'massa única + cerâmica = chapisco interno');
+  ok(near(L(t0, 'rodape').qty, 30.3) && near(L(t0, 'soleira').qty, 2.4) && near(L(t0, 'peitoril').qty, 4.8), 'rodapé, soleira e peitoril');
+  const j1500 = L(t0, 'janela|1500|1200|900');
+  ok(j1500 && j1500.qty === 2 && near(j1500.alt['m²'], 3.6) && j1500.unit === 'un', 'janelas agrupadas por dimensão (un e m²)');
+  ok(L(t0, 'porta|hinged|900|2100').qty === 1 && near(L(t0, 'porta|hinged|900|2100').alt['m²'], 1.89), 'porta 900 × 2100');
+  const order = t0.lines.map((l) => ETAPAS.findIndex(([id]) => id === l.etapa));
+  ok(order.every((x, i) => i === 0 || x >= order[i - 1]), 'linhas em ordem de etapa');
+  const esq = t0.lines.filter((l) => l.etapa === 'esquadrias').map((l) => l.key.split('|')[0]);
+  ok(esq.lastIndexOf('porta') < esq.indexOf('janela') && esq[esq.length - 1] === 'peitoril', 'esquadrias: portas, janelas e peitoril');
+  const t0b = takeoff(intro, { descontoMin: 2 });
+  ok(near(L(t0b, 'alv|exterior|200|').qty, 93), 'critério: só vãos maiores que 2 m² são descontados');
+  const t0c = takeoff(intro, { alturaCeramica: 1500 });
+  ok(near(L(t0c, 'cer-parede').qty, 10.3 * 1.5 - (0.7 * 1.5 + 0)) && near(L(t0c, 'cer-parede').qty + L(t0c, 'massa-int').qty, L(t0c, 'chap-int').qty), 'cerâmica até 1,50 m: vãos só abaixo disso; o resto vira pintura');
+  const rows = memoryRows(t0);
+  ok(rows[0][0] === 'Etapa' && rows.length > t0.lines.length && rows.some((r) => /31,00 m × 3,00 m/.test(r[4])), 'memória de cálculo em linhas');
+
+  // 11 — reforma sem alturas declaradas: pede os parâmetros, não supõe valores
+  const ref = await build(read('11-reforma.arch'));
+  ok(isReforma(ref) && !isReforma(ref, 'nova') && isReforma(intro, 'reforma'), 'reforma detectada por status new/demolish');
+  const t11 = takeoff(ref);
+  ok(t11.missing.includes('peDireito') && t11.missing.includes('alturaPorta') && L(t11, 'chap-int').qty === null && L(t11, 'chap-int').pending.includes('peDireito'), 'sem pé-direito: linhas de área pendentes');
+  ok(L(t11, 'contrapiso').qty != null && L(t11, 'rodape').qty != null, 'pisos e rodapés não dependem de alturas');
+  const t11p = takeoff(ref, { peDireito: 2800, alturaPorta: 2100, peitoril: 1000, alturaJanela: 1100 });
+  ok(near(L(t11p, 'dem|partition|150|').qty, 12.6) && near(L(t11p, 'dem|partition|150|').alt['m³'], 1.89), 'demolição: 4,5 m × 2,8 m');
+  ok(near(L(t11p, 'alv|partition|100|insulation').qty, 8.12) && /isolamento/.test(L(t11p, 'alv|partition|100|insulation').desc), 'só a parede nova entra (material insulation)');
+  ok(!t11p.lines.some((l) => l.key.startsWith('alv|exterior')) && t11p.info.some((b) => /existentes/.test(b.titulo) && b.memo.length === 3), 'paredes existentes fora da alvenaria');
+  const sala = L(t11p, 'chap-int').memo.find((x) => x.onde === 'Sala');
+  ok(sala && /\(18,45 − 4,37\) m/.test(sala.conta), `face da parede demolida sai do cômodo: ${sala && sala.conta}`);
+  ok(near(L(t11p, 'chap-ext').qty, 33.87 * 2.8 - 8.71, 0.02), 'faces externas na reforma');
+  ok(takeoff(ref, { obra: 'nova', peDireito: 2800, alturaPorta: 2100, peitoril: 1000, alturaJanela: 1100 }).lines.some((l) => l.key === 'alv|exterior|200|'), 'obra nova forçada: todas as paredes');
+
+  // 06 — três pavimentos: memória por pavimento, alturas de cada um
+  const sob = await build(read('06-circulacao-vertical.arch'));
+  ok(storeysOf(sob).length === 3 && storeysOf(sob)[1].name === 'Superior', 'pavimentos do levantamento');
+  const t6 = takeoff(sob);
+  const ext = L(t6, 'alv|exterior|200|');
+  ok(ext.memo.length === 2 && /^Térreo/.test(ext.memo[0].onde) && /× 3,00 m/.test(ext.memo[0].conta) && /× 2,80 m/.test(ext.memo[1].conta), 'alvenaria por pavimento com o pé-direito de cada um');
+  ok(near(L(t6, 'contrapiso').qty, sob.levels.reduce((a, l) => a + l.quantities.floor_area_net_m2, 0), 0.02), 'contrapiso: soma dos pavimentos');
+
+  // unidades
+  ok(normUnit('M2') === 'm2' && normUnit('m²') === 'm2' && normUnit('UN') === 'un' && normUnit('Unid.') === 'un' && normUnit('M') === 'm' && normUnit('m³') === 'm3' && normUnit('KG') === 'kg', 'normUnit');
+  ok(qtyIn(j1500, 'un') === 2 && near(qtyIn(j1500, 'm2'), 3.6) && qtyIn(j1500, 'kg') === undefined, 'qtyIn: unidade da composição escolhe a quantidade');
+
+  // XLSX/CSV
+  ok(colName(0) === 'A' && colName(25) === 'Z' && colName(26) === 'AA' && colIndex('AB') === 27 && colIndex(colName(701)) === 701, 'colName/colIndex');
+  const sx = '<sheetData><row r="2"><c r="B2" t="s"><v>1</v></c><c r="D2"><v>3.5</v></c><c r="E2" t="inlineStr"><is><t>a &amp; b</t></is></c><c r="F2" t="b"><v>1</v></c></row><row r="3"/><row><c t="str"><f>A1</f><v>x_x000D_y</v></c></row></sheetData>';
+  const pr = parseSheetXml(sx, ['zero', 'um']);
+  ok(pr.length === 4 && pr[0].length === 0 && pr[1][1] === 'um' && pr[1][3] === 3.5 && pr[1][4] === 'a & b' && pr[1][5] === true && pr[3][0] === 'x\ry', 'parseSheetXml: strings compartilhadas, inline, números, booleanos, linhas vazias');
+  ok(parseSheetXml(sx, ['zero', 'um'], 2).length === 2, 'parseSheetXml: só o começo');
+  ok(parseNum('1.234,56') === 1234.56 && parseNum('R$ 12,3') === 12.3 && parseNum('12.5') === 12.5 && parseNum(7) === 7 && parseNum('1,234,567.5') === 1234567.5 && parseNum('abc') === null && parseNum('') === null, 'parseNum pt-BR');
+  const csv = parseCsvAuto('CODIGO;DESCRICAO;UNIDADE;PRECO\n123;"PISO; CERÂMICO ""A""";M2;45,90\n');
+  ok(csv.length === 2 && csv[1][1] === 'PISO; CERÂMICO "A"' && csv[1][3] === '45,90', 'CSV com ";" e aspas');
+  ok(parseCsvAuto('a,b\n1,2')[1][1] === '2' && parseCsvAuto('a\tb\n1\t2')[1][1] === '2', 'CSV: separador detectado');
+  ok(decodeText(new Uint8Array([0x50, 0xc7, 0x4f])) === 'PÇO' && decodeText(new TextEncoder().encode('﻿ação')) === 'ação', 'texto UTF-8 ou Windows-1252');
+  const xb = writeXlsx([{ name: 'Teste: [1]', rows: [['Item', 'a < b & c', null, 3.25, true], [{ v: 6.5, f: 'D1*2', s: 'money' }, { v: '=não é fórmula' }]], cols: [10], freeze: 1 }, { name: 'teste: [1]', rows: [[1]] }]);
+  ok(isZip(xb), 'XLSX gerado é ZIP');
+  const back = await readXlsx(xb);
+  const b0 = await back[0].rows();
+  ok(back.length === 2 && back[0].name === 'Teste   1 ' && back[1].name !== back[0].name, `nomes de aba saneados e únicos: ${back.map((x) => x.name)}`);
+  ok(b0[0][1] === 'a < b & c' && b0[0][3] === 3.25 && b0[0][4] === true && b0[1][0] === 6.5 && b0[1][1] === '=não é fórmula', 'XLSX: ida e volta (fórmula com valor em cache)');
+  const fx = fs.readFileSync(path.join(root, 'tests/fixtures/referencia-ficticia.xlsx'));
+  const tabs = await readTables('referencia-ficticia.xlsx', fx);
+  ok(tabs.map((x) => x.name).join(',') === 'Composicoes,Insumos,Analitico,PorUF,Oculta' && tabs[4].hidden, 'XLSX do Excel/openpyxl (deflate): abas e aba oculta');
+  const zipped = zipStore([{ name: 'pacote/tabela.xlsx', data: new Uint8Array(fx) }, { name: '__MACOSX/._x.xlsx', data: 'x' }, { name: 'leia.pdf', data: 'x' }]);
+  const inZip = await readTables('pacote.zip', zipped);
+  ok(inZip.length === 5 && inZip[0].file === 'tabela.xlsx', 'ZIP com XLSX dentro (pacote baixado)');
+  const csvTab = await readTables('t.csv', new TextEncoder().encode('Código;Descrição;Unidade;Preço\n1;A;M2;1,5\n'));
+  ok(csvTab.length === 1 && (await csvTab[0].rows())[1][3] === '1,5', 'CSV como tabela');
+  let bad = '';
+  try { unzip(new Uint8Array([1, 2, 3])); } catch (e) { bad = e.message; }
+  ok(/ZIP/.test(bad), 'arquivo que não é ZIP: erro claro');
+
+  // tabelas de referência (fictícias: nenhum código ou preço real)
+  const rowsOf = async (name) => tabs.find((x) => x.name === name).rows();
+  const comp = await rowsOf('Composicoes'), ins = await rowsOf('Insumos'), ana = await rowsOf('Analitico'), uf = await rowsOf('PorUF');
+  const lc = detectLayout(comp), li = detectLayout(ins), la = detectLayout(ana), lu = detectLayout(uf);
+  ok(lc.headerRow === 2 && lc.kind === 'precos' && lc.map.code === 0 && lc.map.price === 3, 'cabeçalho abaixo do título e colunas de preço');
+  ok(li.map.unit === 2 && li.map.price === 4, 'insumos: unidade de medida e preço mediano');
+  ok(la.kind === 'analitico' && la.map.compCode === 0 && la.map.type === 4 && la.map.itemCode === 5 && la.map.coef === 8 && la.map.itemPrice === 9 && la.map.compPrice === 3 && la.map.compUnit === 2, `analítico: colunas ${JSON.stringify(la.map)}`);
+  ok(lu.ufCols.map((u) => u.uf).join() === 'AC,GO,SP' && lu.dataStart === 2 && lu.map.price === -1 && missingFields('precos', lu.map).length === 1, 'preço por UF: pede a coluna');
+  ok(layoutAt(comp, 2).headerRow === 2 && detectLayout([['x'], ['y']]) === null, 'layoutAt/detectLayout');
+  const pc = readPrices(comp, lc, { banco: 'TESTE' });
+  ok(pc.get('9000001').price === 60.85 && pc.get('9000004').price === 1234.56 && codeOf(9000001) === '9000001', 'preços: código como texto, preço pt-BR em texto');
+  const pu = readPrices(uf, lu, { banco: 'TESTE', priceCol: 4 });
+  ok(pu.get('9000003').price === 15.5, 'preço da coluna da UF escolhida');
+  const an = readAnalytic(ana, la);
+  ok(an.get('9000001').items.length === 3 && an.get('9000001').price === 60.85 && an.get('9000002').items[0].coef === 350 && an.get('9000001').items[2].tipo === 'COMPOSICAO', 'analítico: itens, coeficientes e auxiliares');
+  const base = new RefBase();
+  base.addPrices(pc, { file: 'f', sheet: 'Composicoes' });
+  base.addPrices(readPrices(ins, li, { banco: 'TESTE', tipo: 'INSUMO' }), { file: 'f', sheet: 'Insumos' });
+  base.addAnalytic(an, 'TESTE', { file: 'f', sheet: 'Analitico' });
+  ok(base.size === 7 && base.search('9000003')[0].code === '9000003' && base.search('alvenaria ficticia').length === 1 && base.search('ARGAMASSA').length === 1 && base.search('').length === 0, 'busca por código e por palavras sem acento');
+  const refs = {};
+  const k1 = snapshot(base, 'TESTE', '9000001', refs);
+  ok(k1 === 'TESTE:9000001' && refs[k1].items.length === 3 && refs['TESTE:9000002'] && refs['TESTE:9000002'].items[0].price === 0.8, 'fotografia da composição com a auxiliar');
+  const round = RefBase.fromJSON(JSON.parse(JSON.stringify(base.toJSON())));
+  ok(round.size === base.size && round.analytic.size === 2 && round.search('pintura').length === 1, 'base serializável (IndexedDB)');
+
+  // orçamento: BDI, unidade, exclusão e abas no layout do analítico de insumos
+  snapshot(base, 'TESTE', '9000004', refs);
+  const st = { bdi: 25, links: { 'alv|exterior|200|': k1, 'porta|hinged|900|2100': 'TESTE:9000004', 'rodape': k1 }, refs, exclude: { teto: true } };
+  const b = budget(t0, st);
+  const all = b.etapas.flatMap((e) => e.itens);
+  const alv = all.find((it) => it.line.key === 'alv|exterior|200|');
+  ok(alv.vu === 60.85 && alv.vuBdi === 76.06 && alv.total === Math.round(85.71 * 76.06 * 100) / 100, `BDI: ${alv.vuBdi} × ${alv.qty} = ${alv.total}`);
+  const rod = all.find((it) => it.line.key === 'rodape');
+  ok(rod.total === null && /unidade/.test(rod.issue) && b.problems.some((p) => p.key === 'rodape'), 'unidade incompatível (m × M2) não entra no total');
+  ok(rod.unit === 'm' && rod.qty === rod.line.qty && alv.unit === 'M2', 'unidade incompatível: quantidade e unidade continuam as do serviço');
+  ok(!all.some((it) => it.line.key === 'teto') && all.length === t0.lines.length - 1, 'serviço excluído fora do orçamento');
+  ok(budget(t0, st, { semComposicao: false }).etapas.flatMap((e) => e.itens).length === 3, 'só os serviços com composição');
+  ok(budget(t0, { ...st, bdi: '' }).total === 0 && budget(t0, { ...st, bdi: '' }).problems.some((p) => /BDI/.test(p.issue)), 'sem BDI: sem preço com BDI');
+  ok(b.etapas[0].num === '1' && alv.item === '1.1' && b.total === Math.round((alv.total + all.find((it) => it.ref && it.ref.code === '9000004').total) * 100) / 100, 'numeração e total');
+  ok(usedRefs(b, refs).map((x) => x.key).join() === 'TESTE:9000001,TESTE:9000004,TESTE:9000002', 'CPUs: principais e depois auxiliares');
+  const sheets = budgetSheets(t0, b, refs, { title: 'Introdução', base: 'TESTE', date: '01/01/2026' });
+  const xo = await readXlsx(writeXlsx(sheets));
+  ok(xo.map((x) => x.name).join() === 'Sintético,CPUs,Memória', 'abas do orçamento');
+  const S = await xo[0].rows(), C = await xo[1].rows();
+  const hr = S.findIndex((r) => r[0] === 'Item');
+  ok(hr === 3 && S[hr].slice(0, 9).join('|') === 'Item|Código|Banco|Descrição|Und|Quant.|Valor Unit|Valor Unit com BDI|Total', 'Sintético: cabeçalho A..I');
+  const stage = S[hr + 1], srv = S[hr + 2];
+  ok(stage[0] === '1' && stage[1] === undefined && stage[4] === undefined && stage[3] === 'PAREDES E VEDAÇÕES', 'etapa sem código e sem unidade');
+  ok(srv[0] === '1.1' && srv[1] === '9000001' && srv[2] === 'TESTE' && srv[5] === 85.71 && srv[6] === 60.85 && srv[7] === 76.06 && srv[8] === alv.total, 'serviço com valores em cache');
+  ok(S[1][7] === 0.25 && S.some((r) => r[3] === 'TOTAL COM BDI' && r[8] === b.total), 'BDI e total');
+  const ch = C.findIndex((r) => r[1] === 'Código');
+  ok(C[ch][0] === '1.1' && C[ch + 1][0] === 'Composição' && C[ch + 1][1] === '9000001' && C[ch + 1][8] === 60.85, 'CPU: cabeçalho e linha da composição');
+  ok(C[ch + 2][0] === 'Insumo' && C[ch + 2][7] === 12.5 && C[ch + 4][0] === 'Composição Auxiliar' && C[ch + 4][1] === '9000002', 'CPU: insumos e composição auxiliar');
+  const bdiRow = C.findIndex((r, i) => i > ch && r[4] === 'Valor do BDI =>');
+  ok(bdiRow === ch + 5 && C[bdiRow][9] === 76.06 && C[bdiRow + 1].length === 0, 'CPU: linha "Valor do BDI =>" com o valor com BDI em J e linha em branco');
+  ok(C.filter((r) => r[1] === 'Código').length === 3, 'um bloco por composição (auxiliar incluída)');
+  const rodRow = S.find((r) => r[0] === rod.item);
+  ok(rodRow && rodRow[4] === 'm' && rodRow[5] === rod.qty, `Sintético: rodapé com unidade do serviço (${rodRow && rodRow[4]})`);
+  const M = await xo[2].rows();
+  ok(M[1][0] === '1.1' && /externa/.test(M[1][2]) && M.some((r) => /31,00 m × 3,00 m/.test(r[5] || '')), 'aba Memória com o item do sintético');
+
+  // estado guardado
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  const s0 = loadState(storage);
+  s0.links = { a: 'TESTE:9000001' };
+  s0.refs = { ...refs, 'X:1': { code: '1', banco: 'X', items: [] } };
+  ok(saveState(storage, s0) && !JSON.parse(mem.get(STATE_KEY)).refs['X:1'] && JSON.parse(mem.get(STATE_KEY)).refs['TESTE:9000002'], 'composições sem vínculo são descartadas (auxiliares ficam)');
+  ok(loadState(storage).links.a === 'TESTE:9000001', 'estado relido');
+  mem.set(STATE_KEY, '{quebrado');
+  ok(loadState(storage).v === 1 && Object.keys(loadState(storage).links).length === 0, 'estado corrompido: recomeça');
+  ok(saveState({ setItem: () => { throw new Error('cheio'); } }, emptyState()) === false && saveState(null, emptyState()) === true, 'sem espaço: avisa; sem armazenamento: ignora');
+  const s2 = emptyState();
+  ok(mergeLinks(s2, linksJson(s0)) === 1 && s2.refs['TESTE:9000002'], 'vínculos exportados e importados');
+  let badJson = '';
+  try { mergeLinks(s2, '{"x":1}'); } catch (e) { badJson = e.message; }
+  ok(/inválido/.test(badJson), 'JSON de vínculos inválido');
+  const s3 = emptyState();
+  const badRefs = JSON.stringify({ archland: 'vinculos', v: 1, links: { a: 'S:1', b: 'S:2', c: 5 }, refs: { 'S:1': { code: '1' }, 'S:2': { code: '2', banco: 'S', desc: 'ok', unit: 'M2', price: 10, items: [null, { code: 'x', coef: 'y' }, { code: '3', coef: 1, price: 2 }] } } });
+  ok(mergeLinks(s3, badRefs) === 1 && !s3.refs['S:1'] && !s3.links.a && s3.links.b === 'S:2' && s3.refs['S:2'].items.length === 1 && s3.refs['S:2'].items[0].desc === '', 'vínculos importados: fotografias malformadas descartadas');
+  mem.set(STATE_KEY, JSON.stringify({ v: 1, links: { a: 'S:1', b: 'S:2' }, refs: JSON.parse(badRefs).refs }));
+  const s4 = loadState(storage);
+  ok(!s4.refs['S:1'] && !s4.links.a && s4.links.b === 'S:2', 'estado guardado: fotografias malformadas descartadas');
+  ok(parseNum('12.50') === 12.5 && parseNum('12,50') === 12.5 && parseNum('1.234,56') === 1234.56, 'preço manual: ponto ou vírgula decimal');
+  ok(pruneRefs({ links: {}, refs: { a: {} } }).refs.a === undefined, 'pruneRefs');
+  ok(MODULES[0].id === 'quantitativos' && typeof MODULES[0].mount === 'function' && MODULES[0].status === 'prévia', 'módulo registrado');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

@@ -695,17 +695,37 @@ const verify = new VerifyPanel({
 // lint, pontuação e sugestões custam algumas centenas de ms: só com a aba aberta e após uma pausa
 const verifySoon = debounce(() => { if (activeTab() === 'verify') verify.update(state.result); }, 700);
 
+const moduleViews = new Map();
+const moduleCtx = {
+  fmt, Arch, toast, download, baseName,
+  fileName: () => (state.key || '').replace(/^(ex|ws):/, ''),
+  persist: !EMBED,
+};
 function renderModules() {
   const el = $('panel-modules');
-  let h = '<div class="panel-inner"><h2>Módulos de análise</h2><p class="muted">Funcionalidades que leem o modelo da planta compilada pelo compilador oficial (aba Dados → JSON do <code>describe</code>). Cada módulo é um arquivo em <code>js/modules/</code> registrado em <code>registry.js</code>.</p>';
-  for (const m of MODULES) {
-    h += `<div class="module"><h3>${escHtml(m.title)} <span class="pill ${m.status === 'planejado' ? 'planned' : ''}">${escHtml(m.status)}</span></h3><div>${escHtml(m.description)}</div>`;
-    if (typeof m.run === 'function' && state.result && state.result.ok && state.result.model) {
-      try { h += `<div style="margin-top:8px">${m.run(state.result, { fmt, Arch }).html || ''}</div>`; } catch (e) { h += `<div class="muted">Falha: ${escHtml(e.message)}</div>`; }
+  if (!el.dataset.built) {
+    el.dataset.built = '1';
+    let h = '<div class="panel-inner"><h2>Módulos de análise</h2><p class="muted">Funcionalidades que leem o modelo da planta compilada pelo compilador oficial (aba Dados → JSON do <code>describe</code>). Cada módulo é um arquivo em <code>js/modules/</code> registrado em <code>registry.js</code>.</p>';
+    for (const m of MODULES) {
+      h += `<div class="module" data-module="${escHtml(m.id)}"><h3>${escHtml(m.title)} <span class="pill ${m.status === 'planejado' ? 'planned' : ''}">${escHtml(m.status)}</span></h3><div>${escHtml(m.description)}</div><div class="module-body"></div></div>`;
     }
-    h += '</div>';
+    el.innerHTML = h + '</div>';
   }
-  el.innerHTML = h + '</div>';
+  for (const m of MODULES) {
+    const body = el.querySelector(`[data-module="${m.id}"] .module-body`);
+    try {
+      if (typeof m.mount === 'function') {
+        if (!moduleViews.has(m.id)) moduleViews.set(m.id, m.mount(body, moduleCtx));
+        moduleViews.get(m.id).update(state.result);
+      } else if (typeof m.run === 'function') {
+        body.innerHTML = state.result && state.result.ok && state.result.model ? `<div style="margin-top:8px">${m.run(state.result, { fmt, Arch }).html || ''}</div>` : '';
+      }
+    } catch (e) {
+      console.error(e);
+      body.innerHTML = `<div class="muted">Falha: ${escHtml(e.message)}</div>`;
+      moduleViews.delete(m.id);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- menus e ações

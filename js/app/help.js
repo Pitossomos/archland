@@ -72,6 +72,10 @@ Na aba Diagnósticos, cada código tem a explicação do catálogo oficial e, qu
 <p><strong>Vistas e exportações:</strong> acima do desenho, escolha Planta, Isométrica ou Axonométrica e ligue a sobreposição de circulação.
 Em <em>Exportar</em>: SVG, PNG, PDF (impressão na folha e escala do <code>paper</code>/<code>scale</code>), DXF para CAD, TXT, quadros de áreas e de esquadrias,
 quantitativos (CSV em pt-BR), Plan JSON e o modelo completo.</p>
+<p><strong>Quantitativos e orçamento</strong> (aba Módulos): memória de cálculo por serviço (paredes por espessura e material com vãos descontados, revestimentos, pisos, rodapés, tetos, pintura e esquadrias), com a conta de cada parcela ao clicar no serviço.
+Se a planta não declara pé-direito ou alturas de portas e janelas, informe-as em <em>Parâmetros da medição</em> (ou declare <code>height</code>, <code>head</code> e <code>sill</code> no código).
+<em>Carregar tabela de referência</em> lê XLSX, CSV ou o ZIP da CAIXA (SINAPI ou outro banco); <em>Vincular…</em> busca a composição por código ou palavras; informe o BDI e exporte a memória (CSV) ou o orçamento (XLSX com Sintético, CPUs e Memória).
+Nenhum preço vem embutido: valem os da tabela que você carregar.</p>
 <p><strong>Painéis, galeria e histórico:</strong> no alto, <em>Código</em>, <em>Lado a lado</em> e <em>Desenho</em> escolhem o que fica na tela (no celular, um painel por vez; clicar num diagnóstico mostra o código) ·
 <em>Galeria</em> mostra exemplos e arquivos com miniatura, com filtro por texto ·
 <em>⋯ → Histórico de versões</em> guarda o código deste arquivo neste navegador: ao abrir, a cada 5 minutos de edição, antes de restaurar um exemplo, de reparar/completar e de restaurar uma versão, além das versões que você guardar com rótulo; cada versão tem miniatura, diferença para o código atual, <em>Restaurar</em> (desfazível com <code>Ctrl+Z</code>) e <em>Excluir</em>.</p>

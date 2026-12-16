@@ -6,24 +6,24 @@
 //     title: 'Quantitativos',          // nome exibido
 //     status: 'planejado' | 'prévia' | 'estável',
 //     description: '…',
-//     run(result, ctx) → { html, data } // opcional; result = saída de compilePlan() (js/app/engine.js):
+//     run(result, ctx) → { html, data } // opcional, recalculado a cada compilação; ou
+//     mount(el, ctx) → { update(result) } // interface própria, montada uma vez (ex.: quantitativos.js)
+//                                      // result = saída de compilePlan() (js/app/engine.js):
 //                                      //   result.model  — describe() oficial (cômodos, portas, janelas,
 //                                      //                   quantitativos, lote, zonas…)
 //                                      //   result.levels — describe por pavimento (planta com level)
-//                                      //   result.pages  — SVG por pavimento
+//                                      //   result.pages  — SVG e paredes (pages[].walls) por pavimento
 //                                      //   ctx.Arch      — API completa do compilador oficial
+//                                      //   ctx.toast, ctx.download, ctx.fileName, ctx.baseName, ctx.persist
 //   }
 //
 // Para criar um módulo: escreva js/modules/<id>.js exportando o objeto acima e
-// acrescente-o à lista MODULES. A aba "Módulos" chama run() a cada compilação.
+// acrescente-o à lista MODULES. A aba "Módulos" chama run() ou update() a cada compilação.
+
+import { quantitativosModule } from './quantitativos.js';
 
 export const MODULES = [
-  {
-    id: 'quantitativos',
-    title: 'Quantitativos',
-    status: 'planejado',
-    description: 'Levantamento de alvenaria (m² por espessura e material, descontando vãos), revestimentos e pisos por ambiente, esquadrias por tipo e dimensão, rodapés, forros e pintura, com exportação para planilha e vínculo a composições SINAPI.',
-  },
+  quantitativosModule,
   {
     id: 'urbanismo',
     title: 'Parâmetros urbanísticos',
