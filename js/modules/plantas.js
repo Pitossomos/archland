@@ -38,6 +38,7 @@ export const EXEMPLO = {
 
 const M = 135; // mm entre eixo e face (meia parede + meia parede vizinha, aproximado) para dimensionar pela área útil
 const BATH_W = 1600, BATH_D = 2400; // mínimos geométricos para a disposição de aparelhos usada aqui
+const MIN_SIDE = 1500; // piso geométrico (entre eixos) para linhas sem área ou lado: evita ambientes-tira; não é valor normativo
 const ceil50 = (x) => Math.ceil(x / 50 - 1e-9) * 50;
 const r50 = (x) => Math.round(x / 50) * 50;
 
@@ -46,18 +47,22 @@ export function expandProgram(programa) {
   const items = [];
   const count = {};
   const bathSpec = programa.find((p) => p.tipo === 'banho') || { area: 3, lado: 1.5 };
+  const qty = (p) => Math.max(0, Math.min(8, Math.round(Number(p.n) || 0)));
+  // total por tipo no programa inteiro: duas linhas do mesmo tipo também levam sufixo (ids únicos)
+  const total = {};
+  for (const p of programa) if (TIPOS[p.tipo]) total[p.tipo] = (total[p.tipo] || 0) + qty(p);
   for (const p of programa) {
     const T = TIPOS[p.tipo];
     if (!T) continue;
-    const n = Math.max(0, Math.min(8, Math.round(Number(p.n) || 0)));
+    const n = qty(p), many = total[p.tipo] > 1;
     for (let k = 0; k < n; k++) {
       count[p.tipo] = (count[p.tipo] || 0) + 1;
       const i = count[p.tipo];
-      const id = { estar: 'estar', cozinha: 'cozinha', servico: 'servico', lavabo: 'lavabo', quarto: 'q', suite: 'suite', banho: 'banho', escritorio: 'esc' }[p.tipo] + (n > 1 || ['quarto', 'suite', 'banho', 'escritorio'].includes(p.tipo) ? i : '');
-      const label = n > 1 || p.tipo === 'quarto' ? `${T.label} ${i}` : T.label;
+      const id = { estar: 'estar', cozinha: 'cozinha', servico: 'servico', lavabo: 'lavabo', quarto: 'q', suite: 'suite', banho: 'banho', escritorio: 'esc' }[p.tipo] + (many || ['quarto', 'suite', 'banho', 'escritorio'].includes(p.tipo) ? i : '');
+      const label = many || p.tipo === 'quarto' ? `${T.label} ${i}` : T.label;
       const it = { id, tipo: p.tipo, label, uses: T.uses, zone: T.zone, flex: !!T.flex, wet: !!T.wet, area: Number(p.area) || 0, lado: Number(p.lado) || 0 };
       items.push(it);
-      if (p.tipo === 'suite') items.push({ id: `bs${i}`, tipo: 'banho', label: n > 1 ? `Banho suíte ${i}` : 'Banho suíte', uses: ['bath'], zone: 'back', wet: true, suiteOf: id, area: Number(bathSpec.area) || 0, lado: Number(bathSpec.lado) || 0 });
+      if (p.tipo === 'suite') items.push({ id: `bs${i}`, tipo: 'banho', label: many ? `Banho suíte ${i}` : 'Banho suíte', uses: ['bath'], zone: 'back', wet: true, suiteOf: id, area: Number(bathSpec.area) || 0, lado: Number(bathSpec.lado) || 0 });
     }
   }
   return items;
@@ -66,8 +71,8 @@ export function expandProgram(programa) {
 /** Larguras dos ambientes de uma faixa com profundidade mínima; null se não cabe em W. */
 export function solveRow(items, W, { dMin = 0, dMax = 9000 } = {}) {
   if (!items.length) return { d: 0, w: [] };
-  const sMin = (it) => Math.max(it.lado * 1000 + M, it.wet ? BATH_W : 0);
-  let d = Math.max(dMin, ...items.map((it) => Math.max(it.lado * 1000 + M, it.wet ? BATH_D : 0)));
+  const sMin = (it) => Math.max(it.lado * 1000 + M, MIN_SIDE, it.wet ? BATH_W : 0);
+  let d = Math.max(dMin, ...items.map((it) => Math.max(it.lado * 1000 + M, MIN_SIDE, it.wet ? BATH_D : 0)));
   d = ceil50(d);
   for (; d <= dMax; d += 100) {
     const w = items.map((it) => Math.max(ceil50(sMin(it)), ceil50((it.area * 1e6) / (d - M) + M)));
@@ -124,8 +129,8 @@ export function buildable(o) {
 export function solveStack(items, w) {
   const h = [];
   for (const it of items) {
-    if (w < it.lado * 1000 + M || (it.wet && w < BATH_W)) return null;
-    let x = Math.max(it.lado * 1000 + M, ceil50((it.area * 1e6) / (w - M) + M));
+    if (w < Math.max(it.lado * 1000 + M, MIN_SIDE) || (it.wet && w < BATH_W)) return null;
+    let x = Math.max(it.lado * 1000 + M, MIN_SIDE, ceil50((it.area * 1e6) / (w - M) + M));
     if (it.wet) x = Math.max(x, w < BATH_D ? BATH_D : BATH_W);
     h.push(ceil50(x));
   }

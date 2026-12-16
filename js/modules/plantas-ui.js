@@ -129,7 +129,7 @@ class GenView {
     const b = e.target.closest('[data-act]');
     if (!b || !this.el.contains(b)) return;
     const act = b.dataset.act, o = this.input;
-    if (act === 'add') o.programa.push({ tipo: 'quarto', n: 1, area: 0, lado: 0 });
+    if (act === 'add') o.programa.push({ ...(EXEMPLO.programa.find((p) => p.tipo === 'quarto') || { tipo: 'quarto', n: 1, area: 9, lado: 2.6 }), n: 1 });
     else if (act === 'del') o.programa.splice(Number(b.dataset.i), 1);
     else if (act === 'exemplo') { const perfil = o.perfil; this.input = cleanInput({ ...JSON.parse(JSON.stringify(EXEMPLO)), perfil }); }
     else if (act === 'gerar') return this.generate();
@@ -144,16 +144,22 @@ class GenView {
     const run = ++this.run;
     const o = JSON.parse(JSON.stringify(this.input));
     const msg = this.q('.gen-msg');
+    // resultados anteriores saem já: não podem ser abertos com a mensagem de um programa novo
+    this.results = [];
+    this.q('.gen-res').innerHTML = '';
     const B = buildable(o);
     if (!(B.x1 > B.x0 && B.y1 > B.y0)) { msg.innerHTML = '<p class="muted">Os recuos não deixam área edificável no lote.</p>'; return; }
     const { out, items } = layouts(o);
     if (!items.length) { msg.innerHTML = '<p class="muted">Programa vazio.</p>'; return; }
-    if (!out.length) { msg.innerHTML = '<p class="muted">Nenhum arranjo cabe na área edificável com essas medidas mínimas: reduza o programa, a circulação ou os recuos.</p>'; this.q('.gen-res').innerHTML = ''; return; }
+    if (!out.length) { msg.innerHTML = '<p class="muted">Nenhum arranjo cabe na área edificável com essas medidas mínimas: reduza o programa, a circulação ou os recuos.</p>'; return; }
     const deps = { compile: (src) => this.ctx.compile(src), Arch: this.ctx.Arch, profile: this.profile() };
     const evals = [];
+    // o botão Parar é criado uma vez: recriá-lo a cada alternativa perderia cliques no meio da troca
+    msg.innerHTML = '<p><span class="gen-count"></span> <button class="small" data-act="parar">Parar</button></p>';
+    const count = msg.querySelector('.gen-count');
     for (let i = 0; i < out.length; i++) {
-      if (run !== this.run) { msg.innerHTML = '<p class="muted">Geração interrompida.</p>'; return; }
-      msg.innerHTML = `<p>Compilando e avaliando ${i + 1} de ${out.length}… <button class="small" data-act="parar">Parar</button></p>`;
+      if (run !== this.run) { if (msg.contains(count)) msg.innerHTML = '<p class="muted">Geração interrompida.</p>'; return; }
+      count.textContent = `Compilando e avaliando ${i + 1} de ${out.length}…`;
       await new Promise((r) => setTimeout(r, 0));
       try { evals.push(await evaluate(out[i], o, deps, `Alternativa ${i + 1}`)); } catch (err) { evals.push({ ok: false, errors: [String(err && err.message || err)] }); }
     }

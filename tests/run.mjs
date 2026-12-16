@@ -1296,6 +1296,14 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const fsrc = await furnish(e0.src, deps);
   ok((fsrc.match(/furniture/g) || []).length > (e0.src.match(/furniture/g) || []).length && (await compilePlan(fsrc, {})).ok, 'furnish oficial completa o mobiliário ao abrir');
   ok(layouts({ ...EXEMPLO, recuoLateral: 6 }).out.length === 0, 'lote sem área para o programa: nenhuma variação');
+  // duas linhas do mesmo tipo: ids únicos; linha sem área/lado: sem ambiente-tira, e compila
+  const dupIds = expandProgram([...EXEMPLO.programa, { tipo: 'lavabo', n: 1, area: 2, lado: 1 }, { tipo: 'lavabo', n: 1, area: 2, lado: 1 }]).map((i) => i.id);
+  ok(new Set(dupIds).size === dupIds.length && dupIds.includes('lavabo1') && dupIds.includes('lavabo2'), 'linhas repetidas do mesmo tipo: ids únicos');
+  const z = { ...EXEMPLO, programa: [...EXEMPLO.programa, { tipo: 'quarto', n: 1, area: 0, lado: 0 }] };
+  const zl = layouts(z).out;
+  ok(zl.length && zl.every((L) => L.rooms.every((r) => Math.min(r.w, r.h) >= 1500)), 'linha sem área/lado: piso geométrico de 1,5 m');
+  const ze = await evaluate(zl[0], z, deps);
+  ok(ze.ok, 'linha sem área/lado: alternativa compila');
   // estado
   const ci = cleanInput({ testada: -1, programa: [{ tipo: 'x' }, { tipo: 'quarto', n: 99, area: 9 }], perfil: 7 });
   ok(ci.testada === EXEMPLO.testada && ci.programa.length === 1 && ci.programa[0].n === 1 && ci.perfil === '', 'entrada limpa na leitura');
