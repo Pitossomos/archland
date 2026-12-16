@@ -36,6 +36,8 @@ import { cleanFile as cleanElet, loadElet, saveElet, ELET_KEY } from '../js/modu
 import { hydraulic, dnRamal, APARELHOS, hidroTable, hidroLayerSvg } from '../js/modules/hidro.js';
 import { pillars, checkSecao, wallLines, wallNodes, pilarTable } from '../js/modules/pilares.js';
 import { cleanFile as cleanComp, loadComp, saveComp, COMP_KEY, complementarySvg } from '../js/modules/complementares-ui.js';
+import { EXEMPLO, expandProgram, solveRow, solveStack, layouts, toArch, evaluate, rank, distinct, furnish } from '../js/modules/plantas.js';
+import { cleanInput, loadGen, saveGen, GEN_KEY } from '../js/modules/plantas-ui.js';
 import { cleanProfile, parseProfiles, profilesJson, loadUrb, saveUrb, siteSvg, URB_KEY } from '../js/modules/urbanismo-ui.js';
 import { wallsOf, wallLength } from '../js/app/engine.js';
 import { spawnSync } from 'node:child_process';
@@ -1245,6 +1247,64 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   mem.set(COMP_KEY, '{');
   ok(Object.keys(loadComp(storage).files).length === 0, 'estado corrompido: recomeça');
   ok(MODULES.some((m) => m.id === 'complementares' && typeof m.mount === 'function'), 'módulo 3b registrado');
+}
+
+// ---------------------------------------------------------------- módulo 4: geração automática de plantas
+{
+  const items = expandProgram(EXEMPLO.programa);
+  ok(items.map((i) => i.id).join() === 'estar,cozinha,servico,suite1,bs1,q1,q2,banho1' && items.find((i) => i.id === 'bs1').suiteOf === 'suite1', 'programa expandido (suíte com banho próprio)');
+  const row = solveRow([{ area: 9, lado: 2.6, flex: true }, { area: 3, lado: 1.5, wet: true }], 8000);
+  ok(row && row.w.reduce((a, b) => a + b, 0) === 8000 && row.w[1] >= 1600 && row.d >= 2400 && (row.w[0] - 135) * (row.d - 135) >= 9e6, 'faixa: larguras somam a casa, área útil e banho mínimos');
+  ok(solveRow([{ area: 9, lado: 2.6 }, { area: 9, lado: 2.6 }], 4000) === null, 'faixa que não cabe: null');
+  const st = solveStack([{ area: 9, lado: 2.6 }, { area: 3, lado: 1.5, wet: true }], 3000);
+  ok(st && (3000 - 135) * (st[0] - 135) >= 9e6 && st[1] >= 1600 && (3000 - 135) * (st[1] - 135) >= 3e6, 'pilha: alturas pela área útil');
+  ok(solveStack([{ area: 9, lado: 3.5 }], 3000) === null, 'pilha mais estreita que o lado mínimo: null');
+  const { out } = layouts(EXEMPLO);
+  ok(out.length >= 10 && out.every((L) => L.rooms.length === items.length), `variações do exemplo: ${out.length}`);
+  // retângulos sem sobreposição e cobrindo a caixa da casa
+  let tiles = true;
+  for (const L of out) {
+    const all = [...L.rooms, L.circ];
+    const area = all.reduce((s, r) => s + r.w * r.h, 0);
+    if (Math.abs(area - L.Wh * L.H) > 1) tiles = false;
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      if (a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) tiles = false;
+    }
+  }
+  ok(tiles, 'ambientes e circulação preenchem a casa sem sobreposição');
+  const B0 = out[0];
+  ok(B0.y0 + B0.H === 25000 && B0.x0 >= 1500 && B0.x0 + B0.Wh <= 10500 && B0.y0 >= 3000, 'casa dentro da área edificável (recuos)');
+  const wide = { ...EXEMPLO, testada: 20, profundidade: 25, recuoFrente: 4 };
+  ok(layouts(wide).out.some((L) => /faixas transversais/.test(L.name)), 'lote largo: partido em faixas');
+  const deps = { compile: (s) => compilePlan(s, {}), Arch };
+  const evs = [];
+  for (const L of out.slice(0, 4)) evs.push(await evaluate(L, EXEMPLO, deps));
+  ok(evs.every((e) => e.ok), 'alternativas compilam sem erros');
+  ok(evs.every((e) => e.atende && !e.progFail.length), 'áreas úteis do describe atendem ao programa');
+  ok(evs.every((e) => !e.avisos.some((a) => /sem porta|sem aparelhos/.test(a))), 'todo ambiente com porta e banhos/cozinha/serviço com aparelhos');
+  ok(evs.every((e) => e.result.model.site && e.result.model.site.street === 'S' && e.idx.to > 0 && e.idx.tp > 0), 'lote, rua e índices urbanísticos');
+  const e0 = evs[0];
+  ok(e0.taste && e0.tasteScore > 0.5 && Array.isArray(e0.validity), `nota do compilador: ${e0.tasteScore}`);
+  const P = emptyProfile('t');
+  P.limits.toMax.v = '10';
+  const ef = await evaluate(out[0], EXEMPLO, { ...deps, profile: P });
+  ok(!ef.atende && ef.urbFail.some((r) => r.id === 'toMax'), 'perfil urbanístico: TO acima do máximo reprovada');
+  const R = rank([ef, ...evs]);
+  ok(R[R.length - 1] === ef && R[0].atende, 'ordenação: quem atende primeiro');
+  ok(distinct(R).length <= R.length, 'sem repetir espelhamentos');
+  const fsrc = await furnish(e0.src, deps);
+  ok((fsrc.match(/furniture/g) || []).length > (e0.src.match(/furniture/g) || []).length && (await compilePlan(fsrc, {})).ok, 'furnish oficial completa o mobiliário ao abrir');
+  ok(layouts({ ...EXEMPLO, recuoLateral: 6 }).out.length === 0, 'lote sem área para o programa: nenhuma variação');
+  // estado
+  const ci = cleanInput({ testada: -1, programa: [{ tipo: 'x' }, { tipo: 'quarto', n: 99, area: 9 }], perfil: 7 });
+  ok(ci.testada === EXEMPLO.testada && ci.programa.length === 1 && ci.programa[0].n === 1 && ci.perfil === '', 'entrada limpa na leitura');
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  ok(saveGen(storage, { ...EXEMPLO, testada: 15 }) && loadGen(storage).testada === 15, 'programa guardado');
+  mem.set(GEN_KEY, '{');
+  ok(loadGen(storage).testada === EXEMPLO.testada, 'estado corrompido: exemplo');
+  ok(MODULES.some((m) => m.id === 'plantas-automaticas' && typeof m.mount === 'function'), 'módulo 4 registrado');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);

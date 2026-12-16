@@ -700,6 +700,18 @@ const moduleCtx = {
   fmt, Arch, toast, download, baseName,
   fileName: () => (state.key || '').replace(/^(ex|ws):/, ''),
   persist: !EMBED,
+  /** Compila um código à parte (sem imports), no thread principal, sem mexer no arquivo aberto. */
+  compile: (src) => compilePlan(src, { fetchModule }),
+  /** Abre um código gerado como novo arquivo do navegador. */
+  openSource: async (name, src) => {
+    if (EMBED) { download(`${name}.arch`, src, 'text/plain;charset=utf-8'); return null; }
+    const n = uniqueName(name);
+    ws.put(n, src);
+    await openKey('ws:' + n);
+    revealCode();
+    toast(`Aberto como ${n}.`);
+    return n;
+  },
 };
 function renderModules() {
   const el = $('panel-modules');

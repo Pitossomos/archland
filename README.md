@@ -147,6 +147,23 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
 - **Camadas** hidrossanitária e de pilares sobre o desenho oficial (SVG) e quadros em CSV/XLSX
   (coordenadas dos pilares em metros, no sistema da planta).
 
+### Geração automática de plantas (aba Módulos)
+
+- **Entrada**: lote (testada × profundidade, rua ao sul do desenho), recuos (digitados ou do perfil do
+  módulo de parâmetros urbanísticos), largura da circulação, pé-direito e o **programa de necessidades**
+  (ambiente, quantidade, área útil mínima e menor lado). Os valores iniciais são um exemplo editável.
+- **Partidos**: faixas transversais (íntima ao fundo, circulação, social e serviço à frente) e corredor
+  longitudinal desde a fachada, com os ambientes empilhados dos dois lados. As variações combinam a
+  ordem dos ambientes, a largura da casa (100 %, 85 % e 70 % da área edificável) e o alinhamento no lote.
+- **Código gerado**: cômodos com `uses`, `walls from rooms`, portas por adjacência (entrada, suíte → banho,
+  cozinha → serviço, porta externa do serviço), janelas nas fachadas, aparelhos de banho, cozinha e
+  serviço, jardins e acesso no lote.
+- **Avaliação** de cada alternativa, compilada pelo compilador oficial: áreas úteis do `describe` contra
+  o programa; TO, CA, TP e recuos do perfil escolhido; avisos de validade e nota de qualidade do `taste`
+  oficial; módulos elétrico (porta para o interruptor), hidrossanitário (ambiente molhado sem aparelhos) e
+  de pilares (pilar em vão). As melhores aparecem com miniatura, sem repetir espelhamentos, e abrem como
+  novo arquivo (com o mobiliário do `finish furnish` oficial) ou são baixadas em `.arch`.
+
 ### Endereços
 
 | Parâmetro | Efeito |
@@ -265,6 +282,7 @@ js/modules/eletrico.js       previsão elétrica pela NBR 5410 (funções puras)
 js/modules/hidro.js          pontos hidrossanitários e ramais pela NBR 8160 (funções puras)
 js/modules/pilares.js        pré-lançamento de pilares e seção pela NBR 6118 (funções puras)
 js/modules/complementares-ui.js  interface dos complementares; camada.js: camadas sobre o desenho
+js/modules/plantas.js        geração e avaliação de alternativas (funções puras); plantas-ui.js: interface
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
@@ -276,7 +294,9 @@ em `result.levels`.
 
 ## Próximos passos
 
-Módulo planejado em `js/modules/registry.js`, lendo o modelo acima: geração automática de plantas.
+Os quatro módulos do roteiro estão publicados como prévia (quantitativos e orçamento, parâmetros
+urbanísticos, complementares e geração de plantas). Próximos refinamentos: orientação da rua e norte
+livres na geração, sobrados, dimensionamento de condutores e de água fria, e vigas no pré-lançamento estrutural.
 
 ## Limitações
 
@@ -297,6 +317,9 @@ Módulo planejado em `js/modules/registry.js`, lendo o modelo acima: geração a
   pontos são sugestão para o projeto.
 - Hidrossanitário: não dimensiona vazões nem diâmetros de água fria e quente (NBR 5626), tubos de queda,
   subcoletores, caixas nem ventilação; os pontos dependem dos aparelhos desenhados.
+- Geração de plantas: térreas, em lote retangular com a rua ao sul do desenho; dois partidos e
+  ambientes retangulares; as dimensões mínimas e as aberturas devem ser conferidas com o código de obras
+  do município (o módulo usa só o que o usuário informa e os avisos do compilador).
 - Pilares: pré-lançamento geométrico, sem cargas, vigas, lajes nem cálculo; a posição segue os eixos das
   paredes e não considera vãos livres de lajes.
 - Renomear: o compilador renomeia variáveis, parâmetros e componentes, mas não ids de cômodos, e deixa
