@@ -1070,6 +1070,34 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   mem.set(URB_KEY, '{x');
   ok(loadUrb(storage).profiles.length === 0, 'estado corrompido: recomeça');
   ok(LIMITS.every((l) => emptyProfile().limits[l.id].v === ''), 'perfil novo sem valores');
+  // revisão: subsolo, edificação fora do lote, H ÷ n sem altura, ordem das áreas externas
+  const rb = await build(`plan "B" {
+  units mm
+  datum level 0
+  site { street south boundary (0,0) (15000,0) (15000,30000) (0,30000) }
+  level -1 "Subsolo" height 3000 {
+    room id=g at (0,0) size 10000x10000 label "Garagem" uses garage
+    walls from rooms exterior 200 partition 100
+  }
+  level 0 "Térreo" height 3000 {
+    room id=s at (16000,5000) size 4000x4000 label "Sala" uses living
+    walls from rooms exterior 200 partition 100
+    outdoor paving at (0,15000) size 15000x15000
+    outdoor lawn at (2000,17000) size 5000x5000
+  }
+}`);
+  ok(rb.ok, 'planta com subsolo compila');
+  const xb = siteMetrics(rb, { profile: P });
+  ok(xb.levels[0].grossArea === 104.04 && xb.levels[1].grossArea === 17.64, `subsolo medido com as próprias paredes: ${xb.levels.map((l) => l.grossArea)}`);
+  ok(xb.permeable === 25, `canteiro desenhado dentro do piso conta: ${xb.permeable}`);
+  ok(Math.round(xb.recuos.lateral.perLevel[1].d) === -900 && xb.outside > 0, `edificação além da divisa: recuo negativo ${xb.recuos.lateral.perLevel[1].d}`);
+  const pb = emptyProfile('b');
+  pb.limits.recuoLateral.v = '1';
+  const rowsB = checkProfile(xb, pb);
+  ok(rowsB.find((r) => r.id === 'recuoLateral').status === 'falha' && /fora do lote/.test(rowsB.find((r) => r.id === 'recuoLateral').valueText), 'recuo fora do lote não atende');
+  Object.assign(pb.limits.recuoFundos, { v: '1', div: '6' });
+  const r4 = checkProfile(siteMetrics(await build(read('04-mobiliario.arch')), { profile: pb }), pb);
+  ok(r4.find((r) => r.id === 'recuoFundos').status === 'nd' && /informe a altura/.test(r4.find((r) => r.id === 'recuoFundos').limitText), 'H ÷ n sem altura: sem dados');
   ok(MODULES[1].id === 'urbanismo' && typeof MODULES[1].mount === 'function', 'módulo 2 registrado');
 }
 

@@ -313,7 +313,7 @@ class UrbView {
         <td><input name="ref:${l.id}" size="28" placeholder="ex.: art. 00, Anexo II" value="${esc(v.ref)}"></td></tr>`;
     }
     d.innerHTML = `<form method="dialog" class="urb-form">
-      <div class="dlg-head"><h3>${isNew ? 'Novo perfil' : 'Editar perfil'}</h3><button value="cancel" aria-label="Fechar">✕</button></div>
+      <div class="dlg-head"><h3>${isNew ? 'Novo perfil' : 'Editar perfil'}</h3><button type="button" data-close aria-label="Fechar">✕</button></div>
       <div class="ol-grid">
         <label>Nome <input name="name" required size="22" value="${esc(p.name)}"></label>
         <label>Município <input name="municipio" size="18" value="${esc(p.municipio)}"></label>
@@ -330,11 +330,12 @@ class UrbView {
         <label class="toggle"><input type="checkbox" name="varandaComputavel"${p.varandaComputavel ? ' checked' : ''}> varandas entram na área computável</label>
         <div>Usos de cômodo não computáveis: ${chk('nc', p.naoComputaveis, ROOM_USES)}</div></fieldset>
       <label class="ol-wide">Notas <input name="notas" value="${esc(p.notas)}"></label>
-      <div class="assist-dialog-actions"><button value="cancel">Cancelar</button><span class="spacer"></span><button value="ok" class="primary">Salvar perfil</button></div>
+      <div class="assist-dialog-actions"><button type="button" data-close>Cancelar</button><span class="spacer"></span><button value="ok" class="primary">Salvar perfil</button></div>
     </form>`;
     const form = d.querySelector('form');
+    // fechar/cancelar não são botões de envio: Enter num campo salva (botão padrão = Salvar perfil)
+    for (const c of form.querySelectorAll('[data-close]')) c.addEventListener('click', () => d.close());
     form.addEventListener('submit', (ev) => {
-      if (ev.submitter && ev.submitter.value !== 'ok') return;
       const f = new FormData(form);
       const bad = LIMITS.filter((l) => (f.get(`v:${l.id}`) || '').trim() && num(f.get(`v:${l.id}`)) == null);
       if (bad.length) { ev.preventDefault(); this.toast(`Valor inválido: ${bad.map((l) => l.label).join(', ')}`); return; }

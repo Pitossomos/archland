@@ -211,7 +211,8 @@ export function siteMetrics(result, opts = {}) {
   if (!m) return null;
   const levels = Array.isArray(m.levels) ? m.levels : [m];
   const pages = result.pages || [];
-  const pageOf = (i) => pages.find((p) => p.level === i) || pages[i] || pages[0] || { walls: [], site: null };
+  // página do pavimento pelo número do nível (pode começar em -1 com subsolo); planta de um pavimento: a única página
+  const pageOf = (L, i) => (L.level != null && pages.find((p) => p.level === L.level)) || (levels.length === 1 ? pages[0] : pages[i]) || { walls: [], site: null };
   const site = m.site || null;
   const lotPts = (pages.map((p) => p.site && p.site.lot).find(Boolean)) || null;
   const lot = lotPts && lotPts.length >= 3 ? lotPts : null;
@@ -221,7 +222,7 @@ export function siteMetrics(result, opts = {}) {
 
   const nonComp = new Set(prof.naoComputaveis || []);
   const lv = levels.map((L, i) => {
-    const page = pageOf(i);
+    const page = pageOf(L, i);
     const rooms = (L.rooms || []).filter((r) => Array.isArray(r.floor_polygon) && r.floor_polygon.length >= 3);
     const walls = (page.walls || []).filter((w) => w.category !== 'garden' && w.status !== 'demolish');
     const outdoorPts = new Map(((page.site && page.site.outdoor) || []).map((o) => [o.id, o.pts]));
@@ -301,14 +302,13 @@ export function siteMetrics(result, opts = {}) {
   const pm = G.mask(), declared = G.mask();
   const ground = lv.filter((L) => L.elevation == null || L.elevation === 0);
   for (const L of ground.length ? ground : lv.slice(0, 1)) {
+    // na ordem do código: o que vem depois cobre o anterior (piscina sobre gramado, canteiro dentro do piso)
     for (const o of L.outdoor) {
       if (!o.pts || o.kind === 'balcony') continue;
       G.fill(declared, o.pts);
-      if (perm.has(o.kind)) G.fill(pm, o.pts, 1);
+      G.fill(pm, o.pts, perm.has(o.kind) ? 1 : 0);
     }
   }
-  // um tipo impermeável desenhado por cima (ex.: piscina sobre o gramado) prevalece
-  for (const L of ground.length ? ground : lv.slice(0, 1)) for (const o of L.outdoor) if (o.pts && o.kind !== 'balcony' && !perm.has(o.kind)) G.fill(pm, o.pts, 0);
   out.permeableDeclared = r2(G.area(pm, (v, i) => v && lm[i] && !proj[i]));
   out.free = r2(G.area(lm, (v, i) => v && !proj[i] && !declared[i]));
   out.permeable = r2(out.permeableDeclared + (prof.livrePermeavel ? out.free : 0));
@@ -321,12 +321,20 @@ export function siteMetrics(result, opts = {}) {
     if (prof.varandaNaProjecao) for (const b of L.balconies) P.push(b.pts);
     return P;
   };
+  // distância com sinal: negativa quando o ponto mais próximo da edificação está fora do lote
+  const outsideLot = (q) => {
+    if (inPoly(q, lot)) return false;
+    for (let i = 0; i < lot.length; i++) if (pointSeg(q, lot[i], lot[(i + 1) % lot.length]).d < 0.5) return false; // sobre a divisa
+    return true;
+  };
   const distTo = (e, polys) => {
     let best = null;
     for (const P of polys) for (let i = 0; i < P.length; i++) {
       const r = segSeg(e.a, e.b, P[i], P[(i + 1) % P.length]);
       if (!best || r.d < best.d) best = r;
     }
+    // fora do lote e do lado de fora desta divisa
+    if (best && best.d > 0 && outsideLot(best.q) && (best.q.x - e.a.x) * e.normal.x + (best.q.y - e.a.y) * e.normal.y > 0) best.d = -best.d;
     return best;
   };
   out.recuos = {};
@@ -362,14 +370,16 @@ export function checkProfile(x, prof) {
     const def = LIMITS.find((l) => l.id === id);
     const L = lim(id);
     let req = num(L.v);
+    const needH = def.h && num(L.div) && x.height == null;
     let limitText = req == null ? '' : `${def.kind === 'max' ? '≤' : def.kind === 'warn' ? 'básico' : '≥'} ${fmt2(req, def.unit === '' ? 2 : 2)}${def.unit ? ` ${def.unit}` : ''}`;
     if (def.h && num(L.div) && x.height != null) {
       const hreq = x.height / 1000 / num(L.div);
       if (req == null || hreq > req) { req = hreq; limitText = `≥ ${fmt2(hreq)} m (H ÷ ${fmt2(num(L.div), 1)}${num(L.v) != null ? `; mín. ${fmt2(num(L.v))} m` : ''})`; }
       else limitText += ` (H ÷ ${fmt2(num(L.div), 1)} = ${fmt2(hreq)} m)`;
     }
+    if (needH) limitText = `≥ maior entre ${num(L.v) != null ? `${fmt2(num(L.v))} m e ` : ''}H ÷ ${fmt2(num(L.div), 1)}: informe a altura`;
     let status;
-    if (value == null) status = 'nd';
+    if (value == null || needH) status = 'nd';
     else if (req == null) status = 'ni';
     else if (def.kind === 'max') status = value <= req + 1e-9 ? 'ok' : 'falha';
     else if (def.kind === 'min') status = value >= req - 1e-9 ? 'ok' : 'falha';
@@ -390,7 +400,7 @@ export function checkProfile(x, prof) {
     const R = x.recuos && x.recuos[kind];
     const v = R && R.min ? Math.round(R.min.d) / 1000 : null;
     const lvName = R && R.min && x.levels.length > 1 ? ` (${x.levels[R.min.level].name})` : '';
-    add(id, v, !lot ? 'sem lote' : !R.edges ? 'sem divisa' : v == null ? '—' : `${fmt2(v)} m${lvName}`,
+    add(id, v, !lot ? 'sem lote' : !R.edges ? 'sem divisa' : v == null ? '—' : `${fmt2(v)} m${v < 0 ? ' (fora do lote)' : ''}${lvName}`,
       !lot ? '' : !R.edges ? `nenhuma divisa classificada como ${kind}` : `menor distância da divisa ${kind} à face da edificação${R.roof ? `; beiral a ${fmt2(R.roof.d / 1000)} m` : ''}`, { kind });
   }
   const H = x.height != null ? x.height / 1000 : null;
