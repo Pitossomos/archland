@@ -507,3 +507,10 @@ details.explain pre { white-space: pre-wrap; font: 12px/1.4 var(--mono); backgro
 .co-det { margin: 6px 0; }
 .co-det summary { cursor: pointer; }
 .comp .orc-ref input[inputmode] { width: 5em; }
+
+/* geração automática de plantas */
+.gen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 8px; }
+.gen-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel, #fff); display: flex; flex-direction: column; gap: 6px; }
+.gen-card img { width: 100%; max-height: 340px; object-fit: contain; background: #fff; border-radius: 6px; }
+.gen-meta .hint { margin-top: 2px; }
+.gen .orc-ref input[inputmode] { width: 4.5em; }
