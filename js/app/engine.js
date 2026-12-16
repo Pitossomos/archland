@@ -253,6 +253,7 @@ export function compileCore(src, files, parents, { view = 'plan', overlays = [],
     scene: p.scene,
     walls: wallsOf(p.scene),
     site: siteOf(p.scene),
+    furniture: furnitureOf(p.scene),
   }));
 
   // vista axonométrica: um único desenho do edifício (pavimentos empilhados), sem posições no código
@@ -334,6 +335,28 @@ export function siteOf(scene) {
     else if (n.elementKind === 'outdoor' && n.elementPrimary && n.elementId && !out.outdoor.some((o) => o.id === n.elementId)) out.outdoor.push({ id: n.elementId, pts: pts(n) });
   }
   return out;
+}
+
+/** Caixa (bbox) de cada peça de mobiliário/aparelho da cena, por id: base para posicionar pontos de instalação. */
+export function furnitureOf(scene) {
+  if (!scene || !Array.isArray(scene.nodes)) return [];
+  const by = new Map();
+  const add = (id, x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    let b = by.get(id);
+    if (!b) by.set(id, (b = { id, minX: x, minY: y, maxX: x, maxY: y }));
+    b.minX = Math.min(b.minX, x); b.maxX = Math.max(b.maxX, x); b.minY = Math.min(b.minY, y); b.maxY = Math.max(b.maxY, y);
+  };
+  for (const n of scene.nodes) {
+    if (n.elementKind !== 'furniture' || !n.elementId || !n.prim) continue;
+    const q = n.prim, id = n.elementId;
+    for (const p of q.pts || []) add(id, p.x, p.y);
+    if (q.a) add(id, q.a.x, q.a.y);
+    if (q.b) add(id, q.b.x, q.b.y);
+    if (q.center && Number.isFinite(q.r)) { add(id, q.center.x - q.r, q.center.y - q.r); add(id, q.center.x + q.r, q.center.y + q.r); }
+    for (const l of q.loops || []) { if (l.start) add(id, l.start.x, l.start.y); for (const e of l.edges || []) if (e.to) add(id, e.to.x, e.to.y); }
+  }
+  return [...by.values()].map((b) => ({ ...b, x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }));
 }
 
 /**

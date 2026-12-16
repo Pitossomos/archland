@@ -485,3 +485,14 @@ details.explain pre { white-space: pre-wrap; font: 12px/1.4 var(--mono); backgro
 .assist-dialog-body ul.changes { padding-left: 18px; }
 .assist-dialog-body ul.changes li { margin-bottom: 4px; }
 .assist-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* módulo elétrico */
+.el-tab input.el-n { width: 4em; text-align: right; }
+.el-h { margin: 14px 0 4px; font-size: 13px; }
+.el-circ { margin: 4px 0 10px; padding-left: 18px; }
+.el-circ li { margin: 2px 0; }
+.el-svg { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: auto; max-height: 75vh; }
+.el-svg img { width: 100%; height: auto; display: block; }
+.el-k { font-weight: 700; }
+.el-k.luz, .el-k.int { color: #b26a00; }
+.el-k.tug { color: #2f6fb0; }

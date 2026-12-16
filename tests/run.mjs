@@ -31,6 +31,8 @@ import { budget, budgetSheets, usedRefs } from '../js/modules/orcamento.js';
 import { loadState, saveState, pruneRefs, linksJson, mergeLinks, emptyState, STATE_KEY } from '../js/modules/quantitativos.js';
 import { MODULES } from '../js/modules/registry.js';
 import { siteMetrics, checkProfile, emptyProfile, lotEdges, segSeg, wallPolys, wallJoints, polyArea, Grid, areaTable, LIMITS } from '../js/modules/urbanismo.js';
+import { electrical, criterio, iluminacaoVA, tugMinimo, tugVA, distribute, interiorPoint, overlaySvg, loadTable, pointAt, paramOf } from '../js/modules/eletrico.js';
+import { cleanFile as cleanElet, loadElet, saveElet, ELET_KEY } from '../js/modules/eletrico-ui.js';
 import { cleanProfile, parseProfiles, profilesJson, loadUrb, saveUrb, siteSvg, URB_KEY } from '../js/modules/urbanismo-ui.js';
 import { wallsOf, wallLength } from '../js/app/engine.js';
 import { spawnSync } from 'node:child_process';
@@ -39,6 +41,7 @@ import os from 'node:os';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const exDir = path.join(root, 'examples');
 let failed = 0, passed = 0;
+const inPolyT = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
 const ok = (cond, msg) => { if (cond) passed++; else { failed++; console.error('✗', msg); } };
 const fetchModule = async (p) => {
   const f = path.join(exDir, p);
@@ -1099,6 +1102,71 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const r4 = checkProfile(siteMetrics(await build(read('04-mobiliario.arch')), { profile: pb }), pb);
   ok(r4.find((r) => r.id === 'recuoFundos').status === 'nd' && /informe a altura/.test(r4.find((r) => r.id === 'recuoFundos').limitText), 'H ÷ n sem altura: sem dados');
   ok(MODULES[1].id === 'urbanismo' && typeof MODULES[1].mount === 'function', 'módulo 2 registrado');
+}
+
+// ---------------------------------------------------------------- módulo 3a: elétrico (NBR 5410, 9.5)
+{
+  // regras de 9.5.2
+  ok(iluminacaoVA(6) === 100 && iluminacaoVA(9.99) === 100 && iluminacaoVA(10) === 160 && iluminacaoVA(17.22) === 220 && iluminacaoVA(2) === 100, '9.5.2.1.2: 100 VA até 6 m², +60 VA a cada 4 m² inteiros');
+  ok(tugMinimo('cozinha', 8, 7) === 2 && tugMinimo('cozinha', 8, 7.01) === 3 && tugMinimo('social', 12, 13.86) === 3 && tugMinimo('social', 4, 10) === 2, '9.5.2.2.1 b/d: 3,5 m e 5 m ou fração');
+  ok(tugMinimo('banheiro', 3, 7) === 1 && tugMinimo('demais', 2.2, 6) === 1 && tugMinimo('demais', 6, 10) === 1 && tugMinimo('demais', 6.5, 10.2) === 3 && tugMinimo('varanda', 9, 12) === 1, '9.5.2.2.1 a/c/e');
+  ok(tugVA('cozinha', 4) === 1900 && tugVA('cozinha', 4, 2) === 1400 && tugVA('banheiro', 1) === 600 && tugVA('social', 4) === 400, '9.5.2.2.2: 600 VA até 3 (ou 2) pontos nos molhados, 100 VA nos demais');
+  ok(criterio(['living', 'kitchen']) === 'cozinha' && criterio(['bath']) === 'banheiro' && criterio(['office']) === 'demais' && criterio([]) === 'demais' && criterio(['bedroom']) === 'social', 'critério pelo uso (o mais exigente)');
+
+  const rc = await build(read('casa-terrea.arch'));
+  const x = electrical(rc, { tensao: '220', tue: [{ room: 'banho', nome: 'chuveiro', va: 5500 }, { room: 'estar', nome: 'TV', va: 200 }] });
+  const R = (id) => x.levels[0].rooms.find((r) => r.id === id);
+  ok(R('suite').light.va === 160 && R('suite').tug.n === 3 && R('estar').light.va === 220 && R('estar').tug.n === 4, `suíte 12,01 m²/13,86 m e estar 17,22 m²/17,09 m`);
+  ok(R('servico') ? R('servico').tug.va === 1900 : x.levels[0].rooms.some((r) => r.crit === 'cozinha' && r.tug.va === 1900), 'serviço: 4 TUG = 3 × 600 + 100 VA');
+  ok(x.totals.luzPontos === 9 && x.totals.luzVA === 1140 && x.totals.tugPontos === 24 && x.totals.tugVA === 6400 && x.totals.tueVA === 5700 && x.totals.total === 13240, `totais ${JSON.stringify(x.totals)}`);
+  ok(x.circuitos.some((c) => c.ref === '9.5.3.1' && /chuveiro/.test(c.text) && /25,0 A/.test(c.text)) && !x.circuitos.some((c) => /TV/.test(c.text)) && x.circuitos.some((c) => c.ref === '9.5.3.2'), 'TUE > 10 A em circuito independente; TUG de cozinha/serviço exclusivas');
+  ok(electrical(rc, { tue: [{ room: 'banho', nome: 'c', va: 5500 }] }).circuitos.some((c) => /informe a tensão/.test(c.text)), 'sem tensão: pede a tensão');
+  const xr = electrical(rc, { reducao: true });
+  ok(xr.wetPoints === 10 && xr.k === 2 && xr.totals.tugVA === 6400 - 2 * 500, `redução de 9.5.2.2.2 a (mais de 6 pontos molhados): ${xr.totals.tugVA}`);
+  // posições: dentro do cômodo, fora dos vãos de porta, bancada e lavatório
+  let inside = true;
+  for (const r of x.levels[0].rooms) { if (!inPolyT(r.light.at, r.polygon)) inside = false; for (const p of r.tug.pts) if (!inPolyT(p, r.polygon)) inside = false; if (r.switch && !inPolyT(r.switch, r.polygon)) inside = false; }
+  ok(inside && x.levels[0].rooms.every((r) => r.switch), 'luz, interruptor e tomadas dentro de cada cômodo');
+  const coz = x.levels[0].rooms.find((r) => r.fixtures.includes('counter'));
+  ok(coz.tug.pts[0].label === '2', 'cozinha: ponto com duas tomadas na bancada');
+  const bs = x.levels[0].rooms.find((r) => r.fixtures.includes('basin'));
+  const basin = rc.pages[0].furniture.find((f) => rc.model.furniture.find((m) => m.id === f.id && m.category === 'basin'));
+  ok(Math.hypot(bs.tug.pts[0].x - basin.x, bs.tug.pts[0].y - basin.y) < 600, 'banheiro: tomada junto ao lavatório');
+  ok(electrical(rc, { tug: { estar: 2 } }).levels[0].rooms.find((r) => r.id === 'estar').notes.some((n) => /abaixo do mínimo/.test(n)), 'pontos adotados abaixo do mínimo');
+  // distribuição pelo perímetro
+  const sq = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }];
+  const ringOf = (P) => { const e = []; let s0 = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b.x - a.x, b.y - a.y); e.push({ a, b, L, s0, ux: (b.x - a.x) / L, uy: (b.y - a.y) / L }); s0 += L; } return { edges: e, len: s0, sign: 1 }; };
+  const RG = ringOf(sq);
+  const ds = distribute(RG, 4, [[1000, 3000]]);
+  ok(ds.length === 4 && ds.every((v) => v < 1000 || v > 3000), `tomadas fora do vão: ${ds.map(Math.round)}`);
+  ok(distribute(RG, 3, [], [500])[0] === 500 && distribute(RG, 0, []).length === 0, 'ponto fixo primeiro');
+  const p0 = pointAt(RG, 2000, 250);
+  ok(Math.round(p0.x) === 2000 && Math.round(p0.y) === 250 && Math.round(paramOf(RG, { x: 4000, y: 1000 }).s) === 5000, 'ponto recuado para dentro e parâmetro no perímetro');
+  const Lsh = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 4000 }, { x: 0, y: 4000 }];
+  ok(inPolyT(interiorPoint(Lsh), Lsh), 'luz dentro de cômodo em L');
+  const svg = overlaySvg(rc.pages[0].svg, x.levels[0]);
+  ok(/data-layer="E-ELET"/.test(svg) && !/width="420mm"/.test(svg.slice(0, 400)) && (svg.match(/class="elec-tug"/g) || []).length === 24, 'camada sobre o desenho, recortada nos cômodos');
+  const T = loadTable(x);
+  ok(T.some((r) => r[1] === 'Suíte' && r[6] === 160 && r[8] === 3) && T.some((r) => r[0] === '9.5.3.1'), 'quadro de previsão de cargas');
+  // vários pavimentos (por número de nível) e varanda
+  const x6 = electrical(await build(read('06-circulacao-vertical.arch')), {});
+  ok(x6.levels.length === 3 && x6.levels[2].rooms.length === 1, 'pavimentos');
+  // o mesmo id em vários pavimentos (maq): TUE e pontos adotados valem só no pavimento escolhido
+  const r6e = await build(read('06-circulacao-vertical.arch'));
+  const x6t = electrical(r6e, { tensao: 220, tue: [{ room: '2:maq', nome: 'motor', va: 5500 }], tug: { '0:maq': 3 } });
+  const maqs = x6t.levels.map((L) => L.rooms.find((r) => r.id === 'maq'));
+  ok(maqs.map((r) => r.key).join() === '0:maq,1:maq,2:maq' && x6t.totals.tueVA === 5500 && x6t.circuitos.filter((c) => /motor/.test(c.text)).length === 1 && maqs.map((r) => r.tug.n).join() === `3,${maqs[1].tug.min},${maqs[2].tug.min}`, 'chave por pavimento');
+  ok(x.levels[0].rooms[0].key === x.levels[0].rooms[0].id, 'um pavimento: chave = id');
+  const x2 = electrical(await build(read('02-comodos.arch')), {});
+  ok(x2.levels[0].balconies.length === 1 && x2.levels[0].balconies[0].tug.n === 1 && x2.levels[0].balconies[0].tug.pts.length === 1, '9.5.2.2.1 c: varanda com um ponto de tomada');
+  // estado
+  ok(cleanElet({ tensao: '110', tug: { a: 2, b: -1, c: 1.5 }, tue: [{ room: 'a', va: '7' }, { va: 3 }, null] }).tensao === '' && Object.keys(cleanElet({ tug: { a: 2, b: -1, c: 1.5 } }).tug).join() === 'a' && cleanElet({ tue: [{ room: 'a', va: '7' }, { va: 3 }, null] }).tue.length === 1, 'estado limpo na leitura');
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  ok(saveElet(storage, { v: 1, files: { f: { tensao: '220', tug: { a: 3 }, tue: [] } } }) && loadElet(storage).files.f.tug.a === 3, 'estado guardado');
+  mem.set(ELET_KEY, '{');
+  ok(Object.keys(loadElet(storage).files).length === 0, 'estado corrompido: recomeça');
+  ok(MODULES.some((m) => m.id === 'eletrico' && typeof m.mount === 'function'), 'módulo 3a registrado');
 }
 
 console.log(`\n${passed} verificações ok, ${failed} falhas`);
