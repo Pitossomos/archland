@@ -109,6 +109,26 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
     informada à mão; pavimentos com cômodos.
 - **Desenho** da implantação com as cotas dos recuos e **quadro de áreas e índices** (CSV/XLSX).
 
+### Instalações elétricas — NBR 5410 (aba Módulos)
+
+- **Previsão mínima por cômodo** pela ABNT NBR 5410:2004, 9.5.2 (habitações), com área e perímetro
+  úteis do `describe`:
+  - um ponto de luz no teto com interruptor (9.5.2.1.1); carga de iluminação de 100 VA até 6 m² e
+    +60 VA a cada 4 m² inteiros (9.5.2.1.2);
+  - pontos de tomada pelo uso (9.5.2.2.1): banheiro ≥ 1 (junto ao lavatório); cozinha e serviço 1 a
+    cada 3,5 m ou fração de perímetro (duas tomadas sobre a bancada); salas e dormitórios 1 a cada 5 m;
+    demais cômodos pela área (até 6 m²: 1; acima: 1 a cada 5 m); varanda (`outdoor balcony`) ≥ 1;
+    cômodo de uso misto segue o critério mais exigente;
+  - potências (9.5.2.2.2): 600 VA nos três primeiros pontos de banheiros, cozinhas e serviço (dois, se
+    o conjunto passa de seis pontos, por opção) e 100 VA nos demais; pontos adotados editáveis.
+- **Equipamentos (TUE)** informados pelo usuário (com sugestões a partir dos aparelhos desenhados, sem
+  potência pronta); com a tensão, os acima de 10 A pedem circuito independente (9.5.3.1).
+- **Divisão mínima**: TUG de cozinha e serviço em circuitos exclusivos (9.5.3.2); iluminação e tomadas
+  separadas ou circuito comum nas condições de 9.5.3.3.
+- **Camada de pontos** sobre o desenho oficial (luz no centro do cômodo, interruptor junto à porta,
+  tomadas pelo perímetro fora dos vãos e dos cantos, no lavatório e na bancada), exportável em SVG, e
+  **quadro de previsão de cargas** em CSV/XLSX.
+
 ### Endereços
 
 | Parâmetro | Efeito |
@@ -223,6 +243,7 @@ js/modules/orcamento.js      orçamento com BDI e abas Sintético, CPUs e Memór
 js/modules/xlsx.js           leitura (XLSX, ZIP, CSV) e gravação de XLSX, sem dependências
 js/modules/quantitativos.js  interface do módulo (aba Módulos)
 js/modules/urbanismo.js      índices urbanísticos e verificação (funções puras); urbanismo-ui.js: interface
+js/modules/eletrico.js       previsão elétrica pela NBR 5410 (funções puras); eletrico-ui.js: interface
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
@@ -234,8 +255,8 @@ em `result.levels`.
 
 ## Próximos passos
 
-Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: projetos complementares e geração
-automática de plantas.
+Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: hidrossanitário e pré-lançamento
+estrutural, e geração automática de plantas.
 
 ## Limitações
 
@@ -251,6 +272,9 @@ automática de plantas.
   arcos); a rua é um lado cardeal da planta (`street`), sem testadas inclinadas; regras como recuo
   escalonado por pavimento, afastamento entre blocos, cota de soleira ou altura medida do meio-fio não são
   calculadas (a altura pode ser informada).
+- Elétrico: só os mínimos de 9.5.2 e a divisão de 9.5.3 para habitações; não dimensiona condutores,
+  proteções, quadro nem queda de tensão, nem verifica os volumes do banheiro (9.1). As posições dos
+  pontos são sugestão para o projeto.
 - Renomear: o compilador renomeia variáveis, parâmetros e componentes, mas não ids de cômodos, e deixa
   de fora usos em `place` de componente e em textos interpolados (`"{…}"`); nesses casos o site recusa a
   troca, que quebraria a planta. `repair` vale só para arquivos sem `import`.
