@@ -145,24 +145,34 @@ export function pillars(result, opts = {}) {
       const stations = on.map((x) => x.s);
       if (l.closed && stations.length) stations.push(stations[0] + l.len);
       const blocked = l.openings.map((o) => { const pr = paramOn(l, o); return [pr.s - o.width / 2 - (h * 10) / 2, pr.s + o.width / 2 + (h * 10) / 2]; });
-      const free = (s) => !blocked.some(([a, c]) => s > a && s < c);
+      // em parede fechada o último trecho passa pelo início: compara também uma volta antes e depois
+      const shifts = l.closed ? [0, -l.len, l.len] : [0];
+      const hit = (s) => { for (const d of shifts) for (const [a, c] of blocked) if (s + d > a && s + d < c) return [a - d, c - d]; return null; };
+      const free = (s) => !hit(s);
       for (let k = 0; k + 1 < stations.length; k++) {
         const s0 = stations[k], s1 = stations[k + 1], gap = s1 - s0;
         const need = vao ? Math.ceil(gap / vao - 1e-9) - 1 : 0;
         const add = [];
         for (let q = 1; q <= need; q++) {
           let s = s0 + (gap * q) / (need + 1);
+          let inOpening = false;
           if (!free(s)) {
-            // desloca para a borda livre mais próxima do vão
-            const blk = blocked.find(([a, c]) => s > a && s < c);
+            // desloca para a borda livre mais próxima do vão; sem borda possível, tenta o ponto livre mais próximo
+            const blk = hit(s);
             const cands = [blk[0], blk[1]].filter((c) => c > s0 + 200 && c < s1 - 200 && free(c + (c === blk[0] ? -1 : 1)));
             if (cands.length) s = cands.sort((a, c) => Math.abs(a - s) - Math.abs(c - s))[0];
+            else {
+              let best = null;
+              for (let d = 50; d < gap && best == null; d += 50) for (const c of [s + d, s - d]) if (c > s0 + 200 && c < s1 - 200 && free(c)) { best = c; break; }
+              if (best != null) s = best; else inOpening = true;
+            }
           }
-          add.push(s);
+          add.push({ s, inOpening });
         }
-        const seq = [s0, ...add.sort((a, c) => a - c), s1];
+        add.sort((a, c) => a.s - c.s);
+        const seq = [s0, ...add.map((a) => a.s), s1];
         for (let q = 0; q + 1 < seq.length; q++) vaoMax = Math.max(vaoMax, seq[q + 1] - seq[q]);
-        for (const s of add) { const p = at(l, s % l.len); pts.push({ x: p.x, y: p.y, kind: 'intermediário', t: l.t, ang: p.ang }); }
+        for (const a of add) { const p = at(l, a.s % l.len); pts.push({ x: p.x, y: p.y, kind: 'intermediário', t: l.t, ang: p.ang, vao: a.inOpening }); }
       }
       // orientação dos nós: direção da parede mais longa que passa por ele
       for (const x of on) if (x.p.ang == null || l.len > (x.p.lenRef || 0)) { x.p.ang = at(l, x.s).ang; x.p.lenRef = l.len; x.p.wallT = l.t; }
@@ -174,6 +184,8 @@ export function pillars(result, opts = {}) {
     pts.forEach((p, i) => { p.id = `P${i + 1}`; p.ang = p.ang ?? 0; });
     const wide = pts.filter((p) => p.wallT && b * 10 > p.wallT + 1);
     if (wide.length) notes.push(`seção com ${fmt(b)} cm na espessura: maior que a parede em ${wide.length} pilar(es) — o pilar fica aparente`);
+    const inOp = pts.filter((p) => p.vao);
+    if (inOp.length) notes.push(`${inOp.map((p) => p.id).join(', ')} dentro de vão de porta ou janela: reposicione`);
     if (!lines.length) notes.push('sem paredes no pavimento');
     if ((page.walls || []).some((w) => w.category === 'garden')) notes.push('muros de jardim (garden) fora do lançamento');
     out.levels.push({ i: li, level: L.level ?? null, name: L.name || (levels.length > 1 ? `Pavimento ${li + 1}` : 'Térreo'), pillars: pts, vaoMax, notes });
@@ -206,7 +218,7 @@ export function pilarLayerSvg(L, x, size = 120) {
 export function pilarTable(x) {
   const T = [[`Pré-lançamento de pilares — seção conferida pela ${NORMA_CONCRETO}, 13.2.3`], [`Seção ${fmt(x.b)} × ${fmt(x.h)} cm · vão máximo adotado ${x.vao ? `${fmt(x.vao / 1000)} m` : '—'} (critério do projetista)`], []];
   T.push(['Pavimento', 'Pilar', 'Tipo', 'X (m)', 'Y (m)', 'Ângulo (°)', 'Observações']);
-  for (const L of x.levels) for (const p of L.pillars) T.push([L.name, p.id, p.kind, Math.round(p.x) / 1000, Math.round(p.y) / 1000, Math.round((p.ang * 180) / Math.PI), p.transicao ? 'sem pilar abaixo' : '']);
+  for (const L of x.levels) for (const p of L.pillars) T.push([L.name, p.id, p.kind, Math.round(p.x) / 1000, Math.round(p.y) / 1000, Math.round((p.ang * 180) / Math.PI), [p.transicao ? 'sem pilar abaixo' : '', p.vao ? 'dentro de vão' : ''].filter(Boolean).join('; ')]);
   T.push([]);
   T.push(['Seção']);
   for (const c of x.secao) T.push([c.ref, c.text]);

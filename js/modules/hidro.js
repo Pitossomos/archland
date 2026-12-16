@@ -107,7 +107,7 @@ export function hydraulic(result, opts = {}) {
   out.avisos = [];
   const order = out.levels.map((L, i) => ({ L, n: L.level ?? i })).sort((a, b) => a.n - b.n);
   for (let k = 1; k < order.length; k++) {
-    const below = order[k - 1].L.rooms.filter((r) => r.polygon && r.fixtures.length);
+    const below = order[k - 1].L.rooms.filter((r) => r.polygon); // molhados, com ou sem aparelhos desenhados
     for (const r of order[k].L.rooms) {
       if (!r.polygon || !r.fixtures.length) continue;
       const hit = r.fixtures.some((f) => below.some((b) => inPoly(f.center, b.polygon)));

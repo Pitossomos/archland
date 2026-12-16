@@ -145,7 +145,7 @@ class CompView {
     for (const L of x.levels) {
       const over = x.vao && L.vaoMax > x.vao + 1;
       h += `<details class="co-det"><summary>${x.levels.length > 1 ? `${esc(L.name)}: ` : ''}${L.pillars.length} pilares · maior trecho entre pilares ${fmt(L.vaoMax / 1000)} m${over ? ' (acima do vão adotado, por causa de portas e janelas)' : ''}</summary>
-        <div class="table-wrap"><table class="orc-tab"><thead><tr><th>Pilar</th><th>Tipo</th><th class="num">X (m)</th><th class="num">Y (m)</th><th></th></tr></thead><tbody>${L.pillars.map((p) => `<tr${p.transicao ? ' class="issue"' : ''}><td>${esc(p.id)}</td><td>${esc(p.kind)}</td><td class="num">${fmt(p.x / 1000)}</td><td class="num">${fmt(p.y / 1000)}</td><td class="hint">${p.transicao ? 'sem pilar abaixo' : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
+        <div class="table-wrap"><table class="orc-tab"><thead><tr><th>Pilar</th><th>Tipo</th><th class="num">X (m)</th><th class="num">Y (m)</th><th></th></tr></thead><tbody>${L.pillars.map((p) => `<tr${p.transicao || p.vao ? ' class="issue"' : ''}><td>${esc(p.id)}</td><td>${esc(p.kind)}</td><td class="num">${fmt(p.x / 1000)}</td><td class="num">${fmt(p.y / 1000)}</td><td class="hint">${[p.transicao ? 'sem pilar abaixo' : '', p.vao ? 'dentro de vão' : ''].filter(Boolean).join('; ')}</td></tr>`).join('')}</tbody></table></div></details>`;
       if (L.notes.length) h += `<p class="hint">${esc(L.notes.join('; '))}</p>`;
     }
     h += x.avisos.map((a) => `<p class="hint"><span class="urb-st aviso">aviso</span> ${esc(a)}</p>`).join('');

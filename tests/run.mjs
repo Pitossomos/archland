@@ -1214,6 +1214,17 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   for (let k = 0; k <= 36; k++) circ.push({ x: 2000 * Math.cos((k * Math.PI) / 18), y: 2000 * Math.sin((k * Math.PI) / 18) });
   ok(pillars(fake([W(circ, 200)]), { vao: 5000 }).levels[0].pillars.length === 3, 'parede circular: pilares pelo vão');
   ok(pillars(fake([W([{ x: 0, y: 0 }, { x: 9000, y: 0 }], 150, { category: 'garden' })]), { vao: 3000 }).levels[0].pillars.length === 0, 'muro de jardim fora do lançamento');
+  // parede fechada que começa no meio de um lado: o trecho que passa pelo início respeita o vão da porta
+  const mid = [{ x: 5000, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 6000 }, { x: 0, y: 6000 }, { x: 0, y: 0 }, { x: 5000, y: 0 }];
+  const pw = pillars(fake([W(mid, 200, { closed: true, openings: [{ x: 3500, y: 0, width: 900 }] })]), { vao: 3000, h: 19 });
+  ok(!pw.levels[0].pillars.some((p) => Math.abs(p.y) < 1 && Math.abs(p.x - 3500) < 450 + 95 - 1), 'parede fechada: vão perto do início respeitado');
+  // sem borda possível: pilar marcado e nota no pavimento
+  const pv = pillars(fake([W([{ x: 0, y: 0 }, { x: 6000, y: 0 }], 200, { openings: [{ x: 3000, y: 0, width: 5800 }] })]), { vao: 4000, h: 19 });
+  ok(pv.levels[0].pillars.some((p) => p.vao) && pv.levels[0].notes.some((n) => /dentro de vão/.test(n)), 'pilar dentro de vão: aviso');
+  // prumada: banheiro sobre cozinha sem aparelhos desenhados não gera aviso; sobre dormitório, sim
+  const sq = [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 3000 }, { x: 0, y: 3000 }];
+  const two = (use) => ({ ok: true, model: { levels: [{ level: 0, name: 'T', rooms: [{ id: 'a', uses: [use], floor_polygon: sq }], furniture: [] }, { level: 1, name: 'S', rooms: [{ id: 'b', uses: ['bath'], floor_polygon: sq }], furniture: [{ id: 'w1', category: 'wc' }] }] }, pages: [{ level: 0, furniture: [] }, { level: 1, furniture: [{ id: 'w1', x: 1500, y: 500 }] }] });
+  ok(hydraulic(two('kitchen'), {}).avisos.length === 0 && hydraulic(two('bedroom'), {}).avisos.length === 1, 'prumada: área molhada abaixo, com ou sem aparelhos');
   const px = pillars(rc, { vao: 5000, b: 19, h: 19 });
   ok(px.levels[0].pillars.length === 20 && px.levels[0].pillars.every((p, i) => p.id === `P${i + 1}`), 'casa-terrea: 20 pilares numerados');
   ok(px.levels[0].notes.some((n) => /maior que a parede/.test(n)), 'aviso de pilar mais largo que a parede');
