@@ -123,7 +123,7 @@ class EletView {
         const low = r.tug.n < r.tug.min;
         h += `<tr${low ? ' class="issue"' : ''}><td>${esc(r.label)}</td><td>${esc(CRITERIOS[r.crit].label)} <span class="hint">${esc(CRITERIOS[r.crit].ref)}</span></td>
           <td class="num">${fmt(r.area)}</td><td class="num">${r.perimeter == null ? '—' : fmt(r.perimeter)}</td><td class="num">${r.light ? r.light.va : '—'}</td>
-          <td class="num">${r.tug.min}</td><td class="num"><input type="number" min="0" max="99" step="1" class="el-n" data-room="${esc(r.id)}" value="${r.tug.n}" aria-label="TUG adotadas em ${esc(r.label)}"></td>
+          <td class="num">${r.tug.min}</td><td class="num"><input type="number" min="0" max="99" step="1" class="el-n" data-room="${esc(r.key)}" value="${r.tug.n}" aria-label="TUG adotadas em ${esc(r.label)}"></td>
           <td class="num">${r.tug.va}</td><td class="num">${r.tue.length ? r.tue.reduce((s, t) => s + t.va, 0) : ''}</td><td class="hint">${esc(r.notes.join('; '))}</td></tr>`;
       }
     }
@@ -135,13 +135,13 @@ class EletView {
   renderTue() {
     const fs = this.fs();
     const rooms = this.x.levels.flatMap((L) => [...L.rooms, ...L.balconies].map((r) => ({ r, L })));
-    const opt = (sel) => rooms.map(({ r, L }) => `<option value="${esc(r.id)}"${r.id === sel ? ' selected' : ''}>${esc(this.x.levels.length > 1 ? `${L.name} · ${r.label}` : r.label)}</option>`).join('');
+    const opt = (sel) => rooms.map(({ r, L }) => `<option value="${esc(r.key)}"${r.key === sel ? ' selected' : ''}>${esc(this.x.levels.length > 1 ? `${L.name} · ${r.label}` : r.label)}</option>`).join('');
     const sugg = [];
-    for (const { r } of rooms) for (const c of r.fixtures || []) if (FIX_PT[c] && !fs.tue.some((t) => t.room === r.id && t.nome === FIX_PT[c])) sugg.push({ room: r.id, nome: FIX_PT[c], label: r.label });
+    for (const { r } of rooms) for (const c of r.fixtures || []) if (FIX_PT[c] && !fs.tue.some((t) => t.room === r.key && t.nome === FIX_PT[c])) sugg.push({ room: r.key, nome: FIX_PT[c], label: r.label });
     let h = '<table class="orc-tab"><thead><tr><th>Ambiente</th><th>Equipamento</th><th class="num">Potência (VA)</th><th class="num">Corrente (A)</th><th></th></tr></thead><tbody>';
     fs.tue.forEach((t, i) => {
       const calc = rooms.flatMap(({ r }) => r.tue).find((u) => u.room === t.room && u.nome === t.nome && u.va === t.va);
-      const known = rooms.some(({ r }) => r.id === t.room);
+      const known = rooms.some(({ r }) => r.key === t.room);
       h += `<tr${known ? '' : ' class="off"'}><td><select class="el-tue-room" data-i="${i}">${known ? '' : `<option value="${esc(t.room)}" selected>${esc(t.room)} (não está na planta)</option>`}${opt(t.room)}</select></td>
         <td><input class="el-tue-nome" data-i="${i}" list="el-tue-names" value="${esc(t.nome)}" size="18"></td>
         <td class="num"><input class="el-tue-va" data-i="${i}" inputmode="decimal" size="7" value="${t.va || ''}"></td>
@@ -185,7 +185,7 @@ class EletView {
     if (act === 'tue-add') {
       const first = this.x && this.x.levels.flatMap((L) => [...L.rooms, ...L.balconies])[0];
       if (!first) return;
-      fs.tue.push({ room: first.id, nome: '', va: 0 });
+      fs.tue.push({ room: first.key, nome: '', va: 0 });
     } else if (act === 'tue-sugg') {
       const s = this.sugg && this.sugg[Number(b.dataset.k)];
       if (!s) return;

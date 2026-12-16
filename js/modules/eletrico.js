@@ -137,7 +137,8 @@ const INSET = 250; // mm da linha de eixo da parede para dentro (meia parede + a
 const FIX_TUG = { banheiro: ['basin'], cozinha: ['counter', 'kitchen_sink', 'laundry_sink'] };
 
 /**
- * Previsão de pontos e cargas. opts: { tug: {roomId: n adotado}, tue: [{room, nome, va}], tensao: V,
+ * Previsão de pontos e cargas. opts: { tug: {chave: n adotado}, tue: [{room: chave, nome, va}], tensao: V,
+ * (chave = id do cômodo; com vários pavimentos, "nível:id")
  * reducao: aplica 600 VA só aos 2 primeiros pontos quando os molhados somam mais de 6 (9.5.2.2.2 a) }.
  */
 export function electrical(result, opts = {}) {
@@ -153,6 +154,8 @@ export function electrical(result, opts = {}) {
   const out = { levels: [], tensao };
   for (let li = 0; li < levels.length; li++) {
     const L = levels[li], page = pageOf(L, li);
+    // o mesmo id pode existir em vários pavimentos: a chave leva o nível quando há mais de um
+    const keyOf = (id) => (levels.length > 1 ? `${L.level ?? li}:${id}` : id);
     const qty = new Map(((L.quantities && L.quantities.rooms) || []).map((q) => [q.id, q]));
     const furnCat = new Map((L.furniture || []).map((f) => [f.id, f.category]));
     const furn = (page.furniture || []).map((b) => ({ ...b, category: furnCat.get(b.id) || '' }));
@@ -193,7 +196,8 @@ export function electrical(result, opts = {}) {
         if (f) { fixedS.push(paramOf(R, f).s); break; }
       }
       const min = tugMinimo(crit, area, perM);
-      const adopted = Number.isInteger(userTug[r.id]) && userTug[r.id] >= 0 ? userTug[r.id] : min;
+      const key = keyOf(r.id);
+      const adopted = Number.isInteger(userTug[key]) && userTug[key] >= 0 ? userTug[key] : min;
       const sPts = distribute(R, adopted, forbidden, fixedS.slice(0, adopted));
       const tugPts = sPts.map((s, k) => ({ ...pointAt(R, s, INSET), label: k === 0 && fixedS.length && crit === 'cozinha' ? '2' : '' }));
       // interruptor: junto à primeira porta, do lado com parede livre
@@ -210,9 +214,9 @@ export function electrical(result, opts = {}) {
       if (crit === 'demais' && area <= 2.25) notes.push('admite-se o ponto fora do cômodo, a até 0,80 m da porta');
       if ((r.uses || []).length > 1 && new Set((r.uses || []).map((u) => USE_CRIT[u] || 'demais')).size > 1) notes.push(`uso misto: critério de ${CRITERIOS[crit].label}`);
       if (adopted < min) notes.push(`abaixo do mínimo de ${min}`);
-      const roomTue = tue.filter((t) => t.room === r.id).map((t) => ({ ...t, va: Number(t.va) || 0 }));
+      const roomTue = tue.filter((t) => t.room === key).map((t) => ({ ...t, va: Number(t.va) || 0 }));
       rooms.push({
-        id: r.id, label: r.label || r.id, uses: r.uses || [], crit, area, perimeter: perM, polygon: P,
+        id: r.id, key, label: r.label || r.id, uses: r.uses || [], crit, area, perimeter: perM, polygon: P,
         light: { n: 1, va: iluminacaoVA(area), at: interiorPoint(P), ref: '9.5.2.1' }, switch: sw,
         tug: { min, n: adopted, pts: tugPts, va: 0 }, tue: roomTue, notes,
         fixtures: inside.map((f) => f.category).filter(Boolean),
@@ -222,9 +226,10 @@ export function electrical(result, opts = {}) {
     const outdoorPts = new Map(((page.site && page.site.outdoor) || []).map((o) => [o.id, o.pts]));
     const balconies = (L.outdoor || []).filter((o) => o.kind === 'balcony').map((o) => {
       const P = outdoorPts.get(o.id);
-      const n = Number.isInteger(userTug[o.id]) && userTug[o.id] >= 0 ? userTug[o.id] : 1;
+      const key = keyOf(o.id);
+      const n = Number.isInteger(userTug[key]) && userTug[key] >= 0 ? userTug[key] : 1;
       const pts = P && P.length >= 3 && n ? distribute(ring(P), n, []).map((s) => pointAt(ring(P), s, 150)) : [];
-      return { id: o.id, label: o.label || 'Varanda', area: o.area_m2, crit: 'varanda', tug: { min: 1, n, pts, va: 100 * n }, notes: ['admite-se o ponto junto ao acesso quando a varanda não o comporta (área < 2 m² ou profundidade < 0,80 m)'], tue: tue.filter((t) => t.room === o.id).map((t) => ({ ...t, va: Number(t.va) || 0 })) };
+      return { id: o.id, key, label: o.label || 'Varanda', area: o.area_m2, crit: 'varanda', tug: { min: 1, n, pts, va: 100 * n }, notes: ['admite-se o ponto junto ao acesso quando a varanda não o comporta (área < 2 m² ou profundidade < 0,80 m)'], tue: tue.filter((t) => t.room === key).map((t) => ({ ...t, va: Number(t.va) || 0 })) };
     });
     out.levels.push({ i: li, level: L.level ?? null, name: L.name || (levels.length > 1 ? `Pavimento ${li + 1}` : 'Térreo'), rooms, balconies });
   }

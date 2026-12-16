@@ -1151,6 +1151,12 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   // vários pavimentos (por número de nível) e varanda
   const x6 = electrical(await build(read('06-circulacao-vertical.arch')), {});
   ok(x6.levels.length === 3 && x6.levels[2].rooms.length === 1, 'pavimentos');
+  // o mesmo id em vários pavimentos (maq): TUE e pontos adotados valem só no pavimento escolhido
+  const r6e = await build(read('06-circulacao-vertical.arch'));
+  const x6t = electrical(r6e, { tensao: 220, tue: [{ room: '2:maq', nome: 'motor', va: 5500 }], tug: { '0:maq': 3 } });
+  const maqs = x6t.levels.map((L) => L.rooms.find((r) => r.id === 'maq'));
+  ok(maqs.map((r) => r.key).join() === '0:maq,1:maq,2:maq' && x6t.totals.tueVA === 5500 && x6t.circuitos.filter((c) => /motor/.test(c.text)).length === 1 && maqs.map((r) => r.tug.n).join() === `3,${maqs[1].tug.min},${maqs[2].tug.min}`, 'chave por pavimento');
+  ok(x.levels[0].rooms[0].key === x.levels[0].rooms[0].id, 'um pavimento: chave = id');
   const x2 = electrical(await build(read('02-comodos.arch')), {});
   ok(x2.levels[0].balconies.length === 1 && x2.levels[0].balconies[0].tug.n === 1 && x2.levels[0].balconies[0].tug.pts.length === 1, '9.5.2.2.1 c: varanda com um ponto de tomada');
   // estado
