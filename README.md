@@ -87,6 +87,28 @@ Usa o **compilador oficial** [`@chanmeng666/archlang`](https://www.npmjs.com/pac
   **CPUs** (um bloco por composição, auxiliares incluídas, com a linha “Valor do BDI =>”) e **Memória**.
   Fórmulas com o valor já calculado, para leitores que não recalculam.
 
+### Parâmetros urbanísticos (aba Módulos)
+
+- **Perfis** por município e zona, preenchidos pelo usuário a partir da lei (Plano Diretor, Lei de Uso e
+  Ocupação do Solo, Código de Obras): lote e testada mínimos, TO máxima, CA básico e máximo, TP mínima,
+  recuos frontal, lateral e de fundos (valor fixo e, opcionalmente, altura ÷ n), altura e pavimentos
+  máximos, cada um com o artigo de origem. **Nenhum índice vem preenchido.** As regras que mudam de lei
+  para lei também ficam no perfil: tipos de `outdoor` permeáveis, se a área sem revestimento declarado
+  conta como permeável, se varandas e beirais entram na projeção, se varandas entram no CA e que usos de
+  cômodo não são computáveis. Perfis valem para todas as plantas e são exportados/importados em JSON.
+- **Índices da planta**, com a conta de cada um:
+  - lote: polígono de `site { boundary … }`; frente, laterais e fundos pela rua (`street`) — a normal
+    externa da divisa a até 45° da rua é frente, a oposta é fundos; frentes extras para lote de esquina;
+  - projeção e área fechada por pavimento: cômodos + paredes pela face externa (muros `garden` e paredes a
+    demolir ficam fora), mais varandas e beirais conforme o perfil;
+  - TO = projeção ÷ lote; CA = área computável ÷ lote (pavimentos desmarcados e usos não computáveis
+    saem); TP = áreas permeáveis no lote fora da projeção ÷ lote (um tipo impermeável desenhado por cima,
+    como piscina sobre gramado, prevalece);
+  - recuos: menor distância de cada grupo de divisas à face da edificação, em qualquer pavimento (e a do
+    beiral, informativa); altura do piso do pavimento mais baixo (cota ≥ 0) ao topo do último, ou
+    informada à mão; pavimentos com cômodos.
+- **Desenho** da implantação com as cotas dos recuos e **quadro de áreas e índices** (CSV/XLSX).
+
 ### Endereços
 
 | Parâmetro | Efeito |
@@ -200,6 +222,7 @@ js/modules/referencias.js    tabelas de referência: colunas, preços, analític
 js/modules/orcamento.js      orçamento com BDI e abas Sintético, CPUs e Memória
 js/modules/xlsx.js           leitura (XLSX, ZIP, CSV) e gravação de XLSX, sem dependências
 js/modules/quantitativos.js  interface do módulo (aba Módulos)
+js/modules/urbanismo.js      índices urbanísticos e verificação (funções puras); urbanismo-ui.js: interface
 examples/                    exemplos .arch + index.json
 tests/run.mjs                testes (compilador incluído, exemplos, integração)
 ```
@@ -211,8 +234,8 @@ em `result.levels`.
 
 ## Próximos passos
 
-Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: parâmetros urbanísticos, projetos
-complementares e geração automática de plantas.
+Módulos planejados em `js/modules/registry.js`, lendo o modelo acima: projetos complementares e geração
+automática de plantas.
 
 ## Limitações
 
@@ -221,8 +244,13 @@ complementares e geração automática de plantas.
   parâmetros: ajuste-os ao caderno técnico de cada composição escolhida. Não há fundações, estrutura,
   cobertura nem instalações no levantamento.
 - Verificação: o compilador não tem perfil de norma brasileira (NBR, código de obras, plano diretor); os
-  perfis estrangeiros são consultivos e servem só de referência. A checagem de parâmetros urbanísticos
-  locais fica para um módulo próprio.
+  perfis estrangeiros são consultivos e servem só de referência. Os índices urbanísticos locais são
+  conferidos no módulo de parâmetros urbanísticos, com os valores que o usuário digita da lei.
+- Parâmetros urbanísticos: áreas de união (projeção, permeável) medidas numa malha de 10 a 200 mm
+  alinhada a múltiplos de 100 mm (exatas para lados nessa modulação; erro de poucos cm² em diagonais e
+  arcos); a rua é um lado cardeal da planta (`street`), sem testadas inclinadas; regras como recuo
+  escalonado por pavimento, afastamento entre blocos, cota de soleira ou altura medida do meio-fio não são
+  calculadas (a altura pode ser informada).
 - Renomear: o compilador renomeia variáveis, parâmetros e componentes, mas não ids de cômodos, e deixa
   de fora usos em `place` de componente e em textos interpolados (`"{…}"`); nesses casos o site recusa a
   troca, que quebraria a planta. `repair` vale só para arquivos sem `import`.
