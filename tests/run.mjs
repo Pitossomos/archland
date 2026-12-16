@@ -931,6 +931,7 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   ok(alv.vu === 60.85 && alv.vuBdi === 76.06 && alv.total === Math.round(85.71 * 76.06 * 100) / 100, `BDI: ${alv.vuBdi} × ${alv.qty} = ${alv.total}`);
   const rod = all.find((it) => it.line.key === 'rodape');
   ok(rod.total === null && /unidade/.test(rod.issue) && b.problems.some((p) => p.key === 'rodape'), 'unidade incompatível (m × M2) não entra no total');
+  ok(rod.unit === 'm' && rod.qty === rod.line.qty && alv.unit === 'M2', 'unidade incompatível: quantidade e unidade continuam as do serviço');
   ok(!all.some((it) => it.line.key === 'teto') && all.length === t0.lines.length - 1, 'serviço excluído fora do orçamento');
   ok(budget(t0, st, { semComposicao: false }).etapas.flatMap((e) => e.itens).length === 3, 'só os serviços com composição');
   ok(budget(t0, { ...st, bdi: '' }).total === 0 && budget(t0, { ...st, bdi: '' }).problems.some((p) => /BDI/.test(p.issue)), 'sem BDI: sem preço com BDI');
@@ -952,6 +953,8 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   const bdiRow = C.findIndex((r, i) => i > ch && r[4] === 'Valor do BDI =>');
   ok(bdiRow === ch + 5 && C[bdiRow][9] === 76.06 && C[bdiRow + 1].length === 0, 'CPU: linha "Valor do BDI =>" com o valor com BDI em J e linha em branco');
   ok(C.filter((r) => r[1] === 'Código').length === 3, 'um bloco por composição (auxiliar incluída)');
+  const rodRow = S.find((r) => r[0] === rod.item);
+  ok(rodRow && rodRow[4] === 'm' && rodRow[5] === rod.qty, `Sintético: rodapé com unidade do serviço (${rodRow && rodRow[4]})`);
   const M = await xo[2].rows();
   ok(M[1][0] === '1.1' && /externa/.test(M[1][2]) && M.some((r) => /31,00 m × 3,00 m/.test(r[5] || '')), 'aba Memória com o item do sintético');
 
@@ -971,6 +974,13 @@ for (const file of index.examples.map((e) => e.file).concat(index.libraries || [
   let badJson = '';
   try { mergeLinks(s2, '{"x":1}'); } catch (e) { badJson = e.message; }
   ok(/inválido/.test(badJson), 'JSON de vínculos inválido');
+  const s3 = emptyState();
+  const badRefs = JSON.stringify({ archland: 'vinculos', v: 1, links: { a: 'S:1', b: 'S:2', c: 5 }, refs: { 'S:1': { code: '1' }, 'S:2': { code: '2', banco: 'S', desc: 'ok', unit: 'M2', price: 10, items: [null, { code: 'x', coef: 'y' }, { code: '3', coef: 1, price: 2 }] } } });
+  ok(mergeLinks(s3, badRefs) === 1 && !s3.refs['S:1'] && !s3.links.a && s3.links.b === 'S:2' && s3.refs['S:2'].items.length === 1 && s3.refs['S:2'].items[0].desc === '', 'vínculos importados: fotografias malformadas descartadas');
+  mem.set(STATE_KEY, JSON.stringify({ v: 1, links: { a: 'S:1', b: 'S:2' }, refs: JSON.parse(badRefs).refs }));
+  const s4 = loadState(storage);
+  ok(!s4.refs['S:1'] && !s4.links.a && s4.links.b === 'S:2', 'estado guardado: fotografias malformadas descartadas');
+  ok(parseNum('12.50') === 12.5 && parseNum('12,50') === 12.5 && parseNum('1.234,56') === 1234.56, 'preço manual: ponto ou vírgula decimal');
   ok(pruneRefs({ links: {}, refs: { a: {} } }).refs.a === undefined, 'pruneRefs');
   ok(MODULES[0].id === 'quantitativos' && typeof MODULES[0].mount === 'function' && MODULES[0].status === 'prévia', 'módulo registrado');
 }

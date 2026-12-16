@@ -4,7 +4,7 @@
 // Guarda no navegador: vínculos e composições usadas (localStorage); a tabela carregada (IndexedDB).
 import { takeoff, PARAMS, ETAPAS, memoryRows, fmtN, normUnit, qtyIn } from './takeoff.js';
 import { budget, budgetXlsx } from './orcamento.js';
-import { readTables, colName } from './xlsx.js';
+import { readTables, colName, parseNum } from './xlsx.js';
 import { RefBase, layoutAt, detectLayout, readPrices, readAnalytic, snapshot, FIELDS, missingFields, refKey, norm } from './referencias.js';
 import { toCsvBr } from '../app/exports.js';
 
@@ -25,7 +25,11 @@ export function emptyState() {
 export function loadState(storage) {
   try {
     const j = JSON.parse((storage && storage.getItem(STATE_KEY)) || 'null');
-    if (j && j.v === 1) return { ...emptyState(), ...j };
+    if (j && j.v === 1) {
+      const st = { ...emptyState(), ...j, refs: validRefs(j.refs) };
+      st.links = Object.fromEntries(Object.entries(j.links && typeof j.links === 'object' ? j.links : {}).filter(([, rk]) => typeof rk === 'string' && st.refs[rk]));
+      return st;
+    }
   } catch { /* estado corrompido: recomeça */ }
   return emptyState();
 }
@@ -55,14 +59,30 @@ export function linksJson(st) {
   pruneRefs(st);
   return JSON.stringify({ archland: 'vinculos', v: 1, links: st.links, refs: st.refs, baseLabel: st.baseLabel }, null, 1);
 }
+const isStr = (v) => typeof v === 'string';
+const isNum = (v) => v == null || (typeof v === 'number' && Number.isFinite(v));
+/** Só aceita fotografias com a forma que o módulo grava (arquivo editado ou truncado não quebra a tela). */
+export function validRefs(refs) {
+  const out = {};
+  if (!refs || typeof refs !== 'object') return out;
+  for (const [k, r] of Object.entries(refs)) {
+    if (!r || typeof r !== 'object' || !isStr(r.code) || !isStr(r.banco) || !isStr(r.desc) || !isStr(r.unit) || !isNum(r.price)) continue;
+    if (r.items != null && !Array.isArray(r.items)) continue;
+    const items = (r.items || []).filter((i) => i && typeof i === 'object' && isStr(i.code) && isNum(i.coef) && isNum(i.price))
+      .map((i) => ({ ...i, tipo: isStr(i.tipo) ? i.tipo : '', banco: isStr(i.banco) ? i.banco : r.banco, desc: isStr(i.desc) ? i.desc : '', unit: isStr(i.unit) ? i.unit : '' }));
+    out[k] = { ...r, tipo: isStr(r.tipo) ? r.tipo : '', items };
+  }
+  return out;
+}
 /** Mescla vínculos importados; devolve quantos vieram. */
 export function mergeLinks(st, text) {
   const j = JSON.parse(text);
   if (!j || j.archland !== 'vinculos' || typeof j.links !== 'object') throw new Error('arquivo de vínculos inválido');
-  Object.assign(st.refs, j.refs || {});
-  Object.assign(st.links, j.links);
+  const refs = validRefs(j.refs);
+  Object.assign(st.refs, refs);
+  for (const [k, rk] of Object.entries(j.links)) if (typeof rk === 'string' && st.refs[rk]) st.links[k] = rk;
   if (!st.baseLabel && j.baseLabel) st.baseLabel = j.baseLabel;
-  return Object.keys(j.links).length;
+  return Object.keys(j.links).filter((k) => st.links[k] === j.links[k]).length;
 }
 
 function idbOpen() {
@@ -224,7 +244,7 @@ class OrcView {
         const ref = it ? it.ref : this.st.refs[this.st.links[l.key]] || null;
         const alt = Object.entries(l.alt || {}).filter(([, v]) => v != null).map(([u, v]) => `${fmtN(v)} ${u}`).join(' · ');
         const qty = it && it.ref && it.qty != null ? it.qty : l.qty;
-        const unit = it && it.ref ? ref.unit : l.unit;
+        const unit = it ? it.unit : l.unit;
         h += `<tr data-key="${esc(l.key)}" class="${off ? 'off' : ''}${it && it.issue && it.ref ? ' issue' : ''}">
           <td><input type="checkbox" data-act="incl"${off ? '' : ' checked'} aria-label="Incluir ${esc(l.desc)}"></td>
           <td>${it ? esc(it.item) : ''}</td>
@@ -379,10 +399,10 @@ class OrcView {
     q('.om-ok').addEventListener('click', () => {
       const banco = q('.om-banco').value.trim() || 'Próprio';
       const code = q('.om-code').value.trim();
-      const price = Number(q('.om-price').value.trim().replace(/\./g, '').replace(',', '.'));
+      const price = parseNum(q('.om-price').value.trim());
       const desc = q('.om-desc').value.trim();
       const unit = q('.om-unit').value.trim();
-      if (!code || !desc || !unit || !Number.isFinite(price)) { this.toast('Preencha banco, código, descrição, unidade e preço.'); return; }
+      if (!code || !desc || !unit || price == null || price < 0) { this.toast('Preencha banco, código, descrição, unidade e preço.'); return; }
       const k = refKey(banco, code);
       this.st.refs[k] = { code, banco, desc, unit, price, tipo: '', items: [], manual: true };
       this.setLink(this.linkKey, k);

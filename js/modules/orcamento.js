@@ -24,13 +24,13 @@ export function budget(t, state, { semComposicao = true } = {}) {
       if (state.exclude && state.exclude[line.key]) continue;
       const rk = state.links && state.links[line.key];
       const ref = rk && state.refs ? state.refs[rk] : null;
-      const it = { line, ref, refKey: rk || '', qty: line.qty, vu: null, vuBdi: null, total: null, issue: '' };
+      const it = { line, ref, refKey: rk || '', qty: line.qty, unit: line.unit, vu: null, vuBdi: null, total: null, issue: '' };
       if (line.qty == null) it.issue = `quantidade pendente (${line.pending.join(', ')})`;
       if (ref) {
         const q = qtyIn(line, normUnit(ref.unit));
         if (q === undefined) it.issue = `unidade da composição (${ref.unit}) não corresponde à do serviço (${[line.unit, ...Object.keys(line.alt || {})].join(' ou ')})`;
         else if (q == null) it.issue = it.issue || 'quantidade pendente nessa unidade';
-        else it.qty = r2(q);
+        else { it.qty = r2(q); it.unit = ref.unit; }
         if (ref.price == null) it.issue = it.issue || 'composição sem preço na tabela';
         if (!it.issue) {
           it.vu = ref.price;
@@ -92,7 +92,7 @@ export function budgetSheets(t, b, refs, { title = '', base = '', date = '' } = 
     for (const it of e.itens) {
       const r = S.length + 1;
       const ref = it.ref;
-      const row = [it.item, ref ? ref.code : '', ref ? ref.banco : '', { v: ref ? ref.desc : it.line.desc, s: 'wrap' }, ref ? ref.unit : it.line.unit, it.qty == null ? '' : { v: it.qty, s: 'money' }];
+      const row = [it.item, ref ? ref.code : '', ref ? ref.banco : '', { v: ref ? ref.desc : it.line.desc, s: 'wrap' }, it.unit, it.qty == null ? '' : { v: it.qty, s: 'money' }];
       if (it.vu != null) {
         row.push({ v: it.vu, s: 'money' });
         row.push(it.vuBdi == null ? '' : { v: it.vuBdi, f: `ROUND(G${r}*(1+${BDI}),2)`, s: 'money' });
